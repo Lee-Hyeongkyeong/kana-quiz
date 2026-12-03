@@ -2,7 +2,7 @@
 //  가나도장 — 메인 앱 (해시 라우터 + 화면들)
 // =========================================================
 import { KANA, KANA_BY_CHAR, GROUP_LABEL, CONFUSABLES } from './data.js';
-import { kanaToRomaji, kanaToHangul, romajiToKana, hiraToKata } from './romaji.js';
+import { kanaToRomaji, kanaToHangul, romajiToKana, hiraToKata, kataToHira } from './romaji.js';
 import { store } from './storage.js';
 import { initTTS, speak, ttsSupported, hasJapaneseVoice } from './tts.js';
 import { strokeSvg, animateStrokes, hasStrokes, strokeCount, WritePad } from './writing.js';
@@ -521,6 +521,44 @@ function startQuiz(config, { instant } = {}) {
   location.hash = '#/quiz/play';
 }
 
+
+// ---------- 가나 패드 (화면 키보드) ----------
+// 예전에는 입력칸 아래에 '작은 글자(ぁぃぅ…)'만 있는 보조 키가 있어서,
+// 초보자가 ぃ를 い로 착각해 누르면 오답 처리되는 문제가 있었어요. → 보통 크기 50음 패드로 교체
+const PAD_ROWS = ['あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や ゆ よ', 'らりるれろ', 'わ を ん'];
+const DAKU_NEXT = {};
+'かがきぎくぐけげこごさざしじすずせぜそぞただちぢつづてでとどはばひびふぶへべほぼ'.match(/../g).forEach((p) => { DAKU_NEXT[p[0]] = p[1]; DAKU_NEXT[p[1]] = p[0]; });
+'ぱばぴびぷぶぺべぽぼ'.match(/../g).forEach((p) => { DAKU_NEXT[p[0]] = p[1]; });
+const HANDAKU_NEXT = {};
+['はばぱ', 'ひびぴ', 'ふぶぷ', 'へべぺ', 'ほぼぽ'].forEach(([a, b, c]) => { HANDAKU_NEXT[a] = c; HANDAKU_NEXT[b] = c; HANDAKU_NEXT[c] = a; });
+const SMALL_NEXT = {};
+'あぁいぃうぅえぇおぉやゃゆゅよょつっわゎ'.match(/../g).forEach((p) => { SMALL_NEXT[p[0]] = p[1]; SMALL_NEXT[p[1]] = p[0]; });
+
+function kanaPadHtml(kata) {
+  const c = (k) => (kata ? hiraToKata(k) : k);
+  const keys = PAD_ROWS.map((row) => [...row].map((k) => (k === ' ' ? '<span></span>' : `<button type="button" data-k="${c(k)}" lang="ja">${c(k)}</button>`)).join('')).join('');
+  const tools = [['゛', '탁점'], ['゜', '반탁점'], ['小', '작게↔크게'], ['ー', '장음'], ['⌫', '지우기']]
+    .map(([k, lb]) => `<button type="button" class="tool-key" data-k="${k}" aria-label="${lb}"><b lang="ja">${k}</b><small>${lb}</small></button>`).join('');
+  return `<div class="pad-keys">${keys}</div><div class="pad-tools">${tools}</div><p class="pad-help">작은 글자(っ·ゃ·ぃ 등)는 글자를 누른 뒤 <b>小</b>, が·ぱ는 <b>゛</b>·<b>゜</b>를 눌러요.</p>`;
+}
+
+function applyPadKey(value, k) {
+  const chars = [...value];
+  const last = chars[chars.length - 1];
+  const swap = (map) => {
+    if (!last) return value;
+    const n = map[kataToHira(last)];
+    if (!n) { toast('바로 앞 글자에는 쓸 수 없어요'); return value; }
+    chars[chars.length - 1] = /[゠-ヿ]/.test(last) ? hiraToKata(n) : n;
+    return chars.join('');
+  };
+  if (k === '⌫') return chars.slice(0, -1).join('');
+  if (k === '゛') return swap(DAKU_NEXT);
+  if (k === '゜') return swap(HANDAKU_NEXT);
+  if (k === '小') return swap(SMALL_NEXT);
+  return value + k;
+}
+
 // =========================================================
 //  퀴즈 풀기
 // =========================================================
@@ -591,7 +629,7 @@ function renderPlay({ autoplay = false } = {}) {
         <input id="ans" class="ans-input" type="text" inputmode="${inp.mode === 'kana' ? 'latin' : 'text'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
           placeholder="${esc(inp.placeholder)}" ${inp.mode === 'kana' ? 'lang="ja"' : ''} value="${esc(S.answers[S.i] ?? '')}">
       </div>
-      ${inp.mode === 'kana' ? `<div class="kana-keys">${['ー', 'っ', 'ゃ', 'ゅ', 'ょ', 'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', '⌫'].map((k) => `<button data-k="${k}" lang="ja">${k}</button>`).join('')}</div>` : ''}`;
+      ${inp.mode === 'kana' ? `<div class="pad-toggle-row"><button class="pad-toggle" id="padToggle" type="button">⌨️ <span>가나 패드</span></button><small class="muted">로마자로 치거나, 패드에서 글자를 눌러 입력해요</small></div><div class="kana-pad" id="kanaPad" hidden></div>` : ''}`;
     const el = $('#ans');
     let kata = !!inp.kata;
     const conv = () => {
@@ -615,18 +653,33 @@ function renderPlay({ autoplay = false } = {}) {
     if (inp.mode === 'kana') {
       $('#kmode').addEventListener('click', () => {
         kata = !kata; $('#kmode').textContent = kata ? 'ア' : 'あ';
-        el.focus();
+        if ($('#kanaPad').hidden) el.focus();
       });
-      $$('.kana-keys button').forEach((b) => b.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); // 키보드 유지
-        const k = b.dataset.k;
-        if (k === '⌫') el.value = [...el.value].slice(0, -1).join('');
-        else el.value = romajiToKana(el.value, { kata, finalize: true }) + (kata && k !== 'ー' ? hiraToKata(k) : k);
+      const locked = () => S.instant && S.results[S.i] !== null;
+      const pad = $('#kanaPad');
+      const padBtn = $('#padToggle');
+      const drawPad = () => { pad.innerHTML = kanaPadHtml(kata); };
+      const setPad = (open) => {
+        pad.hidden = !open; padBtn.classList.toggle('on', open);
+        store.setting('kanaPad', open);
+        // 패드를 쓰는 동안에는 아이폰 키보드가 올라오지 않게
+        el.setAttribute('inputmode', open ? 'none' : 'latin');
+        if (open) { drawPad(); el.blur(); }
+      };
+      padBtn.addEventListener('click', () => setPad(pad.hidden));
+      $('#kmode').addEventListener('click', () => { if (!pad.hidden) drawPad(); });
+      pad.addEventListener('pointerdown', (e) => {
+        const btn = e.target.closest('button[data-k]');
+        if (!btn || locked()) return;
+        e.preventDefault();
+        el.value = applyPadKey(romajiToKana(el.value, { kata, finalize: true }), btn.dataset.k);
         S.answers[S.i] = el.value; drawActions();
-      }));
+      });
+      const padPref = store.setting('kanaPad');
+      if (!locked() && (padPref === true || (padPref === undefined && S.config.level === 'beginner'))) setPad(true);
     }
     if (S.hints[S.i]) $('#hintArea').innerHTML = `<p class="hint">💡 ${esc(q.hint)}</p>`;
-    if (!(S.instant && S.results[S.i] !== null)) setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }, 50);
+    if (!(S.instant && S.results[S.i] !== null) && !(inp.mode === 'kana' && !$('#kanaPad').hidden)) setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }, 50);
   }
 
   function applyFiftyFifty(qq, opts) {
@@ -669,6 +722,8 @@ function renderPlay({ autoplay = false } = {}) {
       });
     } else {
       const el = $('#ans'); el.readOnly = true; el.classList.add(r.ok ? 'correct' : 'wrong');
+      const kp = $('#kanaPad'); if (kp) kp.hidden = true;
+      const pt = $('.pad-toggle-row'); if (pt) pt.hidden = true;
     }
     $('#feedback').innerHTML = `
       <section class="fb ${r.ok ? 'ok' : 'ng'}">

@@ -281,12 +281,22 @@ export function checkReading(input, target, level, orth) {
   return { ok: false };
 }
 
+const SMALL_KANA = 'ぁぃぅぇぉゃゅょっゎァィゥェォャュョッヮ';
+const LARGE_KANA = 'あいうえおやゆよつわアイウエオヤユヨツワ';
+const toLargeKana = (str) => [...str].map((c) => { const i = SMALL_KANA.indexOf(c); return i >= 0 ? LARGE_KANA[i] : c; }).join('');
+const hasSmallKana = (str) => [...str].some((c) => SMALL_KANA.includes(c));
+
 /** 가나 쓰기 채점 */
 export function checkKana(input, expected, { phonetic, allowPhonetic = false } = {}) {
   const u = normKanaStrict(input);
   const e = normKanaStrict(expected);
   if (!u) return { ok: false };
   if (u === e) return { ok: true };
+  // 작은 글자(ぃ)와 보통 글자(い) 혼동
+  if (toLargeKana(u) === toLargeKana(e)) {
+    if (!hasSmallKana(e)) return { ok: true, note: `작은 글자(${[...u].filter((c) => SMALL_KANA.includes(c)).join('')})로 입력했지만 정답으로 인정했어요. 정확한 표기는 보통 크기 「${e}」예요.` };
+    return { ok: false, note: '글자 크기가 달라요. ゃ·ゅ·ょ·っ 같은 작은 글자와 보통 크기 글자는 소리와 뜻이 달라져요.' };
+  }
   if (phonetic && u === normKanaStrict(phonetic)) {
     return allowPhonetic
       ? { ok: true, note: '소리는 맞아요! 다만 조사는 は(wa)·へ(e)·を(o)로 써요.' }
@@ -865,5 +875,8 @@ export function grade(q, answer) {
 export function userAnswerText(q, answer) {
   if (answer === null || answer === undefined || answer === '') return '(무응답)';
   if (q.cat === 'mc') { const o = q.options[answer]; return o ? o.label : '(무응답)'; }
-  return String(answer);
+  const a = String(answer);
+  // 작은 글자는 눈으로 구별하기 어려워서 표시해 줘요
+  if (hasSmallKana(a) && !hasSmallKana(q.answerText)) return `${a} (작은 글자 ${[...a].filter((c) => SMALL_KANA.includes(c)).join('')} 포함)`;
+  return a;
 }
