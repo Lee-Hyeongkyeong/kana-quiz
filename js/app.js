@@ -1,0 +1,1031 @@
+// =========================================================
+//  가나도장 — 메인 앱 (해시 라우터 + 화면들)
+// =========================================================
+import { KANA, KANA_BY_CHAR, GROUP_LABEL, CONFUSABLES } from './data.js';
+import { kanaToRomaji, kanaToHangul, romajiToKana, hiraToKata } from './romaji.js';
+import { store } from './storage.js';
+import { initTTS, speak, ttsSupported, hasJapaneseVoice } from './tts.js';
+import { strokeSvg, animateStrokes, hasStrokes, strokeCount, WritePad } from './writing.js';
+import {
+  LEVELS, CAT_LABEL, SCRIPT_LABEL, COUNTS, generateQuiz, grade, userAnswerText, splitCounts, wordNotes,
+} from './quiz.js';
+import {
+  encodeState, decodeState, drawResult, canvasToBlob, shareFile, shareLink, canShareFiles, downloadBlob, copyText,
+  kakaoEnabled, kakaoShare,
+} from './share.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const view = $('#view');
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+
+let cleanups = [];
+const onCleanup = (f) => cleanups.push(f);
+
+// ---------- 공통 UI ----------
+function toast(msg, ms = 2200) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+function modal(html, { onOpen, cls = '' } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-wrap';
+  wrap.innerHTML = `<div class="modal-backdrop" data-close></div><div class="modal ${cls}" role="dialog" aria-modal="true"><button class="modal-x icon-btn" data-close aria-label="닫기">✕</button>${html}</div>`;
+  document.body.appendChild(wrap);
+  requestAnimationFrame(() => wrap.classList.add('open'));
+  const close = () => { wrap.classList.remove('open'); setTimeout(() => wrap.remove(), 250); };
+  wrap.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) close(); });
+  onOpen && onOpen(wrap, close);
+  return close;
+}
+
+// 효과음 (WebAudio)
+let actx = null;
+function sfx(ok) {
+  if (!store.setting('sfx')) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const now = actx.currentTime;
+    const notes = ok ? [880, 1318.5] : [311, 233];
+    notes.forEach((f, i) => {
+      const o = actx.createOscillator(); const g = actx.createGain();
+      o.type = ok ? 'sine' : 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, now + i * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.18, now + i * 0.09 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.09 + 0.22);
+      o.connect(g).connect(actx.destination); o.start(now + i * 0.09); o.stop(now + i * 0.09 + 0.25);
+    });
+  } catch (e) { /* noop */ }
+}
+
+function speakBtn(text, label = '발음 듣기', cls = '') {
+  return `<button class="speak-btn ${cls}" data-speak="${esc(text)}" aria-label="${esc(label)}">🔊<span>${esc(label)}</span></button>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-speak]');
+  if (b) {
+    e.preventDefault();
+    const ok = speak(b.dataset.speak, { rate: b.dataset.slow ? 0.55 : undefined });
+    if (!ok) toast('이 기기에서는 음성 재생을 지원하지 않아요');
+    else if (!hasJapaneseVoice()) toast('일본어 음성이 없어 다른 목소리로 읽을 수 있어요 (설정 참고)');
+    b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 600);
+  }
+});
+
+const BASIC = KANA.filter((e) => e.group === 'basic');
+const learnedCount = (key) => BASIC.filter((e) => store.get('learned')[e[key]]).length;
+
+function weakChars(limit = 12) {
+  const st = store.get('stats');
+  return Object.entries(st).filter(([, v]) => v.ng > 0 && v.ng >= v.ok * 0.5)
+    .sort((a, b) => (b[1].ng - b[1].ok) - (a[1].ng - a[1].ok)).slice(0, limit).map(([c]) => c);
+}
+
+// =========================================================
+//  홈
+// =========================================================
+function renderHome() {
+  const h = learnedCount('h'), k = learnedCount('k');
+  const nextH = BASIC.find((e) => !store.get('learned')[e.h]);
+  const nextK = BASIC.find((e) => !store.get('learned')[e.k]);
+  const next = nextH ? nextH.h : nextK ? nextK.k : null;
+  const hist = store.get('history').slice(0, 5);
+  const weak = weakChars(10);
+  const ring = (n, total, label, color) => {
+    const p = total ? n / total : 0;
+    const C = 2 * Math.PI * 34;
+    return `<div class="ring"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" class="ring-bg"/><circle cx="40" cy="40" r="34" class="ring-fg" style="stroke:${color};stroke-dasharray:${C};stroke-dashoffset:${C * (1 - p)}"/></svg><div class="ring-txt"><b>${n}</b><small>/${total}</small></div><div class="ring-lb">${label}</div></div>`;
+  };
+  view.innerHTML = `
+  <header class="page-head home-head">
+    <div>
+      <p class="eyebrow">ひらがな · カタカナ</p>
+      <h1>가나도장 <span lang="ja" class="jp-sub">かな道場</span></h1>
+    </div>
+    <a class="icon-btn" href="#/settings" aria-label="설정">⚙️</a>
+  </header>
+  ${!isStandalone() ? `<button class="install-banner" id="installBtn"><span class="ib-ico">📲</span><span><b>홈 화면에 추가하기</b><small>${isIOS ? 'Safari 공유 버튼 → 홈 화면에 추가' : '앱처럼 설치해서 오프라인으로도 쓰기'}</small></span><span class="chev">›</span></button>` : ''}
+  <section class="card progress-card">
+    <h2 class="card-title">외운 글자</h2>
+    <div class="rings">
+      ${ring(h, 46, '히라가나', 'var(--primary)')}
+      ${ring(k, 46, '가타카나', 'var(--accent)')}
+    </div>
+    ${next ? `<a class="next-up" href="#/char/${encodeURIComponent(next)}">
+      <span class="nu-char" lang="ja">${next}</span>
+      <span class="nu-txt"><small>다음에 배울 글자</small><b>'${esc(KANA_BY_CHAR.get(next).r)}' 배우러 가기</b></span><span class="chev">›</span></a>`
+      : '<p class="muted center">기본 92자를 모두 외웠어요! 🎉 퀴즈로 실력을 확인해 보세요.</p>'}
+  </section>
+  <section class="tiles">
+    <a class="tile t1" href="#/chart"><span class="t-ico" lang="ja">あ</span><b>글자표</b><small>오십음도 한눈에</small></a>
+    <a class="tile t2" href="#/char/${encodeURIComponent(next || 'あ')}"><span class="t-ico">📖</span><b>글자 학습</b><small>발음·예시 단어</small></a>
+    <a class="tile t3" href="#/write"><span class="t-ico">✍️</span><b>쓰기 연습</b><small>획순 따라 쓰기</small></a>
+    <a class="tile t4" href="#/quiz"><span class="t-ico">🎯</span><b>퀴즈</b><small>초수·중수·고수</small></a>
+  </section>
+  ${weak.length ? `<section class="card"><h2 class="card-title">자주 틀리는 글자</h2><div class="chip-row">${weak.map((c) => `<a class="kchip" lang="ja" href="#/char/${encodeURIComponent(c)}">${c}</a>`).join('')}</div></section>` : ''}
+  <section class="card">
+    <h2 class="card-title">최근 퀴즈</h2>
+    ${hist.length ? `<ul class="hist">${hist.map((x) => `<li><span class="lv-badge lv-${x.level}">${LEVELS[x.level].label}</span><span class="hist-mid">${esc(SCRIPT_LABEL[x.script])} · ${x.total}문제<small>${new Date(x.date).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><b class="hist-score">${x.score}/${x.total}</b></li>`).join('')}</ul>` : '<p class="muted">아직 푼 퀴즈가 없어요. 첫 퀴즈에 도전해 볼까요?</p>'}
+  </section>`;
+  const ib = $('#installBtn');
+  if (ib) ib.addEventListener('click', showInstallGuide);
+}
+
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; });
+
+function showInstallGuide() {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.finally(() => { deferredPrompt = null; });
+    return;
+  }
+  modal(`
+    <h2>홈 화면에 추가하기</h2>
+    ${isIOS ? `
+    <ol class="steps">
+      <li><b>Safari</b>로 이 페이지를 열어요. <small>(iOS 16.4 이상은 Chrome 등에서도 가능)</small></li>
+      <li>아래쪽(또는 위쪽) 툴바의 <b>공유 버튼</b> <span class="share-ico">⬆︎</span> 을 눌러요.</li>
+      <li>목록을 내려서 <b>‘홈 화면에 추가’</b>를 눌러요.</li>
+      <li>오른쪽 위 <b>‘추가’</b>를 누르면 끝! 홈 화면의 <b>가나도장</b> 아이콘으로 실행해요.</li>
+    </ol>
+    <p class="muted small">한 번 열어두면 비행기 모드에서도 사용할 수 있어요. 발음 듣기는 iPhone에 내장된 일본어 음성(Kyoko 등)을 사용해요.</p>`
+    : `<ol class="steps">
+      <li>브라우저 메뉴(⋮)를 열어요.</li>
+      <li><b>‘앱 설치’</b> 또는 <b>‘홈 화면에 추가’</b>를 눌러요.</li>
+    </ol>`}
+  `);
+}
+
+// =========================================================
+//  글자표
+// =========================================================
+const BASIC_LAYOUT = [
+  [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12, 13, 14], [15, 16, 17, 18, 19], [20, 21, 22, 23, 24],
+  [25, 26, 27, 28, 29], [30, 31, 32, 33, 34], [35, null, 36, null, 37], [38, 39, 40, 41, 42], [43, null, null, null, 44], [45, null, null, null, null],
+];
+
+function renderChart(script = 'hira') {
+  const s = store.get('settings');
+  const showMode = s.chartShow || 'both';
+  const tapMode = s.chartTap || 'detail';
+  const key = script === 'kata' ? 'k' : 'h';
+  const learned = store.get('learned');
+  const stats = store.get('stats');
+  const cell = (e, small = false) => {
+    if (!e || !e[key]) return '<div class="cell empty"></div>';
+    const c = e[key];
+    const st = stats[c];
+    const weak = st && st.ng > st.ok;
+    const sub = showMode === 'hide' ? '' : showMode === 'romaji' ? e.r : showMode === 'hangul' ? e.ko : `${e.r} <i>${e.ko}</i>`;
+    return `<a class="cell ${small ? 'small' : ''} ${learned[c] ? 'learned' : ''} ${showMode === 'hide' ? 'hidden-sub' : ''}" href="#/char/${encodeURIComponent(c)}" data-c="${c}" data-r="${esc(e.r)}">
+      <span class="c" lang="ja">${c}</span><span class="r">${sub}</span>${weak ? '<span class="weak-dot" title="자주 틀림"></span>' : ''}</a>`;
+  };
+  const basic = KANA.filter((e) => e.group === 'basic');
+  const daku = KANA.filter((e) => e.group === 'dakuten' || e.group === 'handakuten');
+  const yoon = KANA.filter((e) => e.group === 'yoon');
+  const ext = KANA.filter((e) => e.group === 'extended');
+  const grid5 = (list) => `<div class="kgrid">${list.map((e) => cell(e)).join('')}</div>`;
+  view.innerHTML = `
+  <header class="page-head"><h1>글자표</h1>
+    <div class="seg" role="tablist">
+      <a role="tab" class="${script === 'hira' ? 'on' : ''}" href="#/chart/hira">히라가나</a>
+      <a role="tab" class="${script === 'kata' ? 'on' : ''}" href="#/chart/kata">가타카나</a>
+    </div>
+  </header>
+  <div class="chart-tools">
+    <label class="mini-select">표시
+      <select id="showMode">
+        <option value="both">로마자+한글</option><option value="romaji">로마자</option><option value="hangul">한글</option><option value="hide">가리기(셀프 테스트)</option>
+      </select></label>
+    <label class="mini-select">탭하면
+      <select id="tapMode"><option value="detail">상세 보기</option><option value="sound">소리 듣기</option></select></label>
+  </div>
+  ${showMode === 'hide' ? '<p class="muted small pad-x">발음을 가렸어요. 글자를 길게 누르거나 소리 모드로 바꿔 확인해 보세요.</p>' : ''}
+  <section class="chart-sec">
+    <div class="sec-head"><h2>기본 (청음)</h2><span class="muted small">${script === 'hira' ? learnedCount('h') : learnedCount('k')}/46 외움</span></div>
+    <div class="vowel-head"><span>a</span><span>i</span><span>u</span><span>e</span><span>o</span></div>
+    <div class="kgrid">${BASIC_LAYOUT.map((row) => row.map((i) => cell(i === null ? null : basic[i])).join('')).join('')}</div>
+  </section>
+  <section class="chart-sec">
+    <div class="sec-head"><h2>탁음 · 반탁음</h2><span class="muted small">゛ 탁점 / ゜ 반탁점</span></div>
+    ${grid5(daku)}
+  </section>
+  <section class="chart-sec">
+    <div class="sec-head"><h2>요음</h2><span class="muted small">작은 ゃゅょ를 붙여 한 박자</span></div>
+    <div class="kgrid g3">${yoon.map((e) => cell(e, true)).join('')}</div>
+  </section>
+  ${script === 'kata' ? `<section class="chart-sec">
+    <div class="sec-head"><h2>확장 가타카나</h2><span class="muted small">외래어 표기용 · 고수</span></div>
+    <div class="kgrid g3">${ext.map((e) => cell(e, true)).join('')}</div>
+  </section>` : ''}
+  <section class="card tip-card">
+    <h3>💡 처음이라면 이렇게!</h3>
+    <ol>
+      <li>하루에 <b>한두 행</b>씩 (예: あ행 → か행) 외워요.</li>
+      <li>글자를 눌러 <b>발음·예시 단어</b>를 듣고, <b>쓰기 연습</b>으로 손에 익혀요.</li>
+      <li>‘가리기’ 모드로 셀프 테스트 → <b>초수 퀴즈</b>로 복습!</li>
+      <li>히라가나를 다 외우면 가타카나는 훨씬 빨라요.</li>
+    </ol>
+  </section>`;
+  $('#showMode').value = showMode;
+  $('#tapMode').value = tapMode;
+  $('#showMode').addEventListener('change', (e) => { store.setting('chartShow', e.target.value); renderChart(script); });
+  $('#tapMode').addEventListener('change', (e) => { store.setting('chartTap', e.target.value); renderChart(script); });
+  $$('.cell[data-c]').forEach((a) => {
+    a.addEventListener('click', (e) => {
+      if (store.setting('chartTap') === 'sound') { e.preventDefault(); speak(a.dataset.c); a.classList.add('pulse'); setTimeout(() => a.classList.remove('pulse'), 500); }
+    });
+    // 길게 누르면 발음 살짝 보기 (가리기 모드)
+    let t;
+    a.addEventListener('pointerdown', () => { t = setTimeout(() => { toast(`${a.dataset.c} = ${a.dataset.r}`); }, 450); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => a.addEventListener(ev, () => clearTimeout(t)));
+    a.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+}
+
+// =========================================================
+//  글자 상세
+// =========================================================
+function siblings(entry, isK) {
+  const list = KANA.filter((e) => e.group === entry.group || (['dakuten', 'handakuten'].includes(entry.group) && ['dakuten', 'handakuten'].includes(e.group)))
+    .filter((e) => (isK ? e.k : e.h));
+  return list.map((e) => (isK ? e.k : e.h));
+}
+
+function renderChar(ch) {
+  const e = KANA_BY_CHAR.get(ch);
+  if (!e) { view.innerHTML = '<p class="pad">글자를 찾을 수 없어요.</p>'; return; }
+  const isK = ch === e.k;
+  const other = isK ? e.h : e.k;
+  const list = siblings(e, isK);
+  const idx = list.indexOf(ch);
+  const prev = list[idx - 1], next = list[idx + 1];
+  const examples = isK ? e.exK : e.exH;
+  const tip = isK ? e.tipK : e.tipH;
+  const origin = isK ? e.ok : e.oh;
+  const sc = strokeCount(ch);
+  const conf = CONFUSABLES.filter((g) => g.set.includes(ch));
+  const learned = !!store.get('learned')[ch];
+  const single = hasStrokes(ch);
+  view.innerHTML = `
+  <header class="page-head slim">
+    <a class="icon-btn" href="#/chart/${isK ? 'kata' : 'hira'}" aria-label="글자표로">‹</a>
+    <span class="crumb">${isK ? '가타카나' : '히라가나'} · ${esc(GROUP_LABEL[e.group])} · ${esc(e.rowName)}</span>
+    <span></span>
+  </header>
+  <section class="char-hero card">
+    <div class="hero-glyph ${single ? '' : 'text-only'}" id="heroGlyph">${single ? '' : `<span lang="ja">${ch}</span>`}</div>
+    <div class="hero-side">
+      <div class="hero-r">${esc(e.r)}</div>
+      <div class="hero-ko">[${esc(e.ko)}]</div>
+      <div class="hero-btns">
+        ${speakBtn(ch, '듣기', 'primary')}
+        <button class="speak-btn" data-speak="${esc(ch)}" data-slow="1" aria-label="천천히 듣기">🐢<span>천천히</span></button>
+        ${single ? '<button class="speak-btn" id="replay" aria-label="획순 다시 보기">▶<span>획순</span></button>' : ''}
+      </div>
+    </div>
+  </section>
+  <section class="facts">
+    ${sc ? `<div class="fact"><small>획수</small><b>${sc}획</b></div>` : ''}
+    ${other ? `<a class="fact link" href="#/char/${encodeURIComponent(other)}"><small>${isK ? '히라가나' : '가타카나'}</small><b lang="ja">${other}</b></a>` : ''}
+    ${origin ? `<div class="fact"><small>유래 한자</small><b lang="ja">${origin}</b></div>` : ''}
+    <div class="fact"><small>분류</small><b>${esc(GROUP_LABEL[e.group])}</b></div>
+  </section>
+  ${tip ? `<section class="card tip-card"><p>💡 ${esc(tip)}</p></section>` : ''}
+  ${conf.length ? `<section class="card warn-card"><h3>⚠️ 헷갈리는 글자</h3>${conf.map((g) => `<div class="conf"><div class="conf-set">${g.set.map((c) => `<a lang="ja" href="#/char/${encodeURIComponent(c)}" class="${c === ch ? 'me' : ''}">${c}<small>${esc(KANA_BY_CHAR.get(c).r)}</small></a>`).join('')}</div><p>${esc(g.note)}</p></div>`).join('')}</section>` : ''}
+  <section class="card">
+    <h3 class="card-title">예시 단어</h3>
+    ${examples.length ? `<ul class="ex-list">${examples.map((x) => `
+      <li>
+        <div class="ex-main"><span class="ex-w" lang="ja">${highlight(x.w, ch)}</span>
+          <span class="ex-r">${esc(kanaToRomaji(x.w))} · ${esc(kanaToHangul(x.w))}</span>
+          <span class="ex-m">${esc(x.m)}</span></div>
+        ${speakBtn(x.w, '듣기', 'round')}
+      </li>`).join('')}</ul>` : `<p class="muted">${ch === 'ヲ' ? 'ヲ는 현대 일본어에서 거의 쓰이지 않아요. 조사 を는 히라가나로 써요.' : '이 글자는 쓰이는 단어가 드물어요.'}</p>`}
+  </section>
+  <section class="char-actions">
+    ${single ? `<a class="btn ghost" href="#/write/${encodeURIComponent(ch)}">✍️ 써보기</a>` : ''}
+    <button class="btn ${learned ? 'done' : 'primary'}" id="learnBtn">${learned ? '✓ 외웠어요' : '외웠어요 표시'}</button>
+  </section>
+  <nav class="prevnext">
+    ${prev ? `<a href="#/char/${encodeURIComponent(prev)}" class="pn"><span>‹</span><b lang="ja">${prev}</b></a>` : '<span></span>'}
+    ${next ? `<a href="#/char/${encodeURIComponent(next)}" class="pn right"><b lang="ja">${next}</b><span>›</span></a>` : '<span></span>'}
+  </nav>`;
+  if (single) {
+    const svg = strokeSvg(ch, { numbers: true, cls: 'hero-svg' });
+    $('#heroGlyph').appendChild(svg);
+    let stop = null;
+    const play = () => { if (stop) stop(); stop = animateStrokes(svg, { speed: 1 }); };
+    setTimeout(play, 250);
+    $('#replay').addEventListener('click', play);
+    onCleanup(() => stop && stop());
+  }
+  $('#learnBtn').addEventListener('click', (ev) => {
+    const on = store.toggleLearned(ch);
+    ev.currentTarget.className = `btn ${on ? 'done' : 'primary'}`;
+    ev.currentTarget.textContent = on ? '✓ 외웠어요' : '외웠어요 표시';
+    if (on) toast(`${ch} 외웠어요! 👏`);
+  });
+  // 좌우 스와이프로 이동
+  let sx = null;
+  view.addEventListener('touchstart', (e2) => { sx = e2.touches[0].clientX; }, { passive: true, once: false });
+  const onEnd = (e2) => {
+    if (sx === null) return;
+    const dx = e2.changedTouches[0].clientX - sx; sx = null;
+    if (Math.abs(dx) > 70) {
+      if (dx < 0 && next) location.hash = `#/char/${encodeURIComponent(next)}`;
+      if (dx > 0 && prev) location.hash = `#/char/${encodeURIComponent(prev)}`;
+    }
+  };
+  view.addEventListener('touchend', onEnd, { passive: true });
+  onCleanup(() => view.removeEventListener('touchend', onEnd));
+}
+function highlight(w, ch) {
+  return esc(w).split(ch).join(`<mark>${esc(ch)}</mark>`);
+}
+
+// =========================================================
+//  쓰기 연습
+// =========================================================
+const WRITE_ROWS = [
+  ['あ', 'あいうえお'], ['か', 'かきくけこ'], ['さ', 'さしすせそ'], ['た', 'たちつてと'], ['な', 'なにぬねの'],
+  ['は', 'はひふへほ'], ['ま', 'まみむめも'], ['や', 'やゆよ'], ['ら', 'らりるれろ'], ['わ', 'わをん'],
+  ['が', 'がぎぐげご'], ['ざ', 'ざじずぜぞ'], ['だ', 'だぢづでど'], ['ば', 'ばびぶべぼ'], ['ぱ', 'ぱぴぷぺぽ'],
+];
+function renderWrite(ch) {
+  let cur = ch && hasStrokes(ch) ? ch : (store.setting('lastWrite') || 'あ');
+  const isK = (c) => /[゠-ヿ]/.test(c);
+  let script = isK(cur) ? 'kata' : 'hira';
+  let pad = null;
+  const conv = (s) => (script === 'kata' ? hiraToKata(s) : s);
+  const rowOf = (c) => WRITE_ROWS.findIndex((r) => conv(r[1]).includes(c));
+
+  view.innerHTML = `
+  <header class="page-head"><h1>쓰기 연습</h1>
+    <div class="seg" id="wScript"><button data-s="hira">히라가나</button><button data-s="kata">가타카나</button></div>
+  </header>
+  <div class="row-chips" id="rowChips"></div>
+  <div class="char-chips" id="charChips"></div>
+  <section class="write-stage">
+    <div class="write-info"><span class="wi-c" lang="ja" id="wiC"></span><span class="wi-r" id="wiR"></span><span class="wi-n" id="wiN"></span>
+      <button class="speak-btn round" id="wiSpeak" aria-label="발음 듣기">🔊</button></div>
+    <div class="pad-host" id="padHost"></div>
+    <div class="write-status" id="wStatus">회색 글자를 따라 써 보세요. 숫자는 획 순서예요.</div>
+    <div class="write-tools">
+      <button class="tool" id="wPlay">▶<span>획순</span></button>
+      <button class="tool" id="wGuide">👁<span>가이드</span></button>
+      <button class="tool" id="wUndo">↶<span>한 획 취소</span></button>
+      <button class="tool" id="wClear">🗑<span>지우기</span></button>
+      <button class="tool primary" id="wCheck">✓<span>채점</span></button>
+    </div>
+    <div class="write-nav"><button class="btn ghost" id="wPrev">‹ 이전 글자</button><button class="btn ghost" id="wNext">다음 글자 ›</button></div>
+  </section>`;
+
+  const setScript = (s) => {
+    script = s;
+    $$('#wScript button').forEach((b) => b.classList.toggle('on', b.dataset.s === s));
+    const conv2 = s === 'kata' ? hiraToKata : (x) => x.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+    cur = conv2(cur);
+    drawChips(); select(cur);
+  };
+  const drawChips = () => {
+    const ri = Math.max(0, rowOf(cur));
+    $('#rowChips').innerHTML = WRITE_ROWS.map((r, i) => `<button class="${i === ri ? 'on' : ''}" data-i="${i}" lang="ja">${conv(r[0])}<small>행</small></button>`).join('');
+    $('#charChips').innerHTML = [...conv(WRITE_ROWS[ri][1])].filter((c) => hasStrokes(c)).map((c) => `<button class="${c === cur ? 'on' : ''}" data-c="${c}" lang="ja">${c}${store.get('learned')[c] ? '<i>✓</i>' : ''}</button>`).join('');
+    const onChip = $('#rowChips .on'); if (onChip) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
+  };
+  const allChars = () => WRITE_ROWS.flatMap((r) => [...conv(r[1])]).filter((c) => hasStrokes(c));
+  const select = (c) => {
+    cur = c; store.setting('lastWrite', c);
+    const e = KANA_BY_CHAR.get(c);
+    $('#wiC').textContent = c;
+    $('#wiR').textContent = `${e.r} [${e.ko}]`;
+    $('#wiN').textContent = `${strokeCount(c)}획`;
+    $('#wiSpeak').dataset.speak = c;
+    if (pad) pad.destroy();
+    pad = new WritePad($('#padHost'), c, { guide: store.setting('writeGuide') !== false, onChange: (n) => { $('#wStatus').textContent = `${n} / ${strokeCount(c)}획 썼어요`; $('#wStatus').className = 'write-status'; } });
+    $('#wStatus').textContent = '회색 글자를 따라 써 보세요. 숫자는 획 순서예요.';
+    $('#wStatus').className = 'write-status';
+    $$('#charChips button').forEach((b) => b.classList.toggle('on', b.dataset.c === c));
+    setTimeout(() => pad && pad.play(1.2), 200);
+  };
+  $('#wScript').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setScript(b.dataset.s); });
+  $('#rowChips').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const first = [...conv(WRITE_ROWS[+b.dataset.i][1])].find((c) => hasStrokes(c));
+    cur = first; drawChips(); select(first);
+  });
+  $('#charChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) select(b.dataset.c); });
+  $('#wPlay').addEventListener('click', () => pad.play(1));
+  $('#wGuide').addEventListener('click', (e) => {
+    const on = !(store.setting('writeGuide') !== false);
+    store.setting('writeGuide', on); pad.setGuide(on);
+    e.currentTarget.classList.toggle('off', !on);
+    toast(on ? '가이드를 켰어요' : '가이드를 껐어요 — 기억으로 써 보세요!');
+  });
+  $('#wGuide').classList.toggle('off', store.setting('writeGuide') === false);
+  $('#wUndo').addEventListener('click', () => pad.undo());
+  $('#wClear').addEventListener('click', () => pad.clear());
+  $('#wCheck').addEventListener('click', () => {
+    const r = pad.score();
+    const st = $('#wStatus');
+    if (!r) { st.textContent = '먼저 글자를 써 주세요!'; return; }
+    const stars = r.score >= 80 ? '⭐⭐⭐' : r.score >= 62 ? '⭐⭐' : '⭐';
+    const msg = r.score >= 80 ? '훌륭해요!' : r.score >= 62 ? '좋아요! 조금만 더 비슷하게.' : '모양을 다시 확인해 봐요.';
+    const cnt = r.got === r.expected ? `획수 정확 (${r.expected}획)` : `획수: ${r.got}획 (정답 ${r.expected}획)`;
+    st.innerHTML = `<b>${stars} ${r.score}점</b> · ${msg}<br><small>${cnt}</small>`;
+    st.className = `write-status ${r.score >= 62 ? 'good' : 'bad'}`;
+    sfx(r.score >= 62);
+  });
+  const move = (d) => { const a = allChars(); const i = a.indexOf(cur); const n = a[(i + d + a.length) % a.length]; cur = n; drawChips(); select(n); };
+  $('#wPrev').addEventListener('click', () => move(-1));
+  $('#wNext').addEventListener('click', () => move(1));
+  setScript(script);
+  onCleanup(() => pad && pad.destroy());
+}
+
+// =========================================================
+//  퀴즈 설정
+// =========================================================
+let session = null; // 진행 중인 퀴즈
+
+function renderQuizSetup() {
+  const s = store.get('settings');
+  let level = s.level, script = s.script, count = s.count, instant = s.instant;
+  const draw = () => {
+    const c = splitCounts(count);
+    view.innerHTML = `
+    <header class="page-head"><h1>퀴즈</h1></header>
+    <section class="setup">
+      <h2 class="setup-label">레벨</h2>
+      <div class="levels">
+        ${Object.entries(LEVELS).map(([k, v]) => `
+          <button class="level-card ${level === k ? 'on' : ''}" data-level="${k}">
+            <span class="lv-emoji">${v.emoji}</span>
+            <span class="lv-body"><b>${v.label}</b><small>${esc(v.desc)}</small><em>${esc(v.detail)}</em></span>
+            <span class="lv-check">✓</span>
+          </button>`).join('')}
+      </div>
+      <h2 class="setup-label">글자 종류</h2>
+      <div class="seg wide" id="scriptSeg">
+        ${Object.entries(SCRIPT_LABEL).map(([k, v]) => `<button data-s="${k}" class="${script === k ? 'on' : ''}">${k === 'both' ? '둘 다' : v}</button>`).join('')}
+      </div>
+      <h2 class="setup-label">문제 수</h2>
+      <div class="seg wide" id="countSeg">
+        ${COUNTS.map((n) => `<button data-n="${n}" class="${count === n ? 'on' : ''}">${n}</button>`).join('')}
+      </div>
+      <p class="mix">객관식 <b>${c.mc}</b> · 주관식 <b>${c.sa}</b> · 서술형 <b>${c.es}</b></p>
+      <label class="switch-row">
+        <span><b>바로 채점</b><small>${instant ? '한 문제 풀 때마다 정답과 해설을 바로 보여줘요' : '시험처럼 끝까지 푼 뒤 한꺼번에 채점해요'}</small></span>
+        <input type="checkbox" id="instantSw" ${instant ? 'checked' : ''}><i class="switch"></i>
+      </label>
+      ${!hasJapaneseVoice() && ttsSupported() ? '<p class="warn small">⚠️ 일본어 음성이 감지되지 않았어요. 듣기 문제는 설정 > 음성에서 확인해 보세요.</p>' : ''}
+      <button class="btn primary big" id="startBtn">시작하기</button>
+      <details class="howto">
+        <summary>입력 방법 안내</summary>
+        <ul>
+          <li><b>가나 입력칸</b>: 로마자로 치면 자동으로 가나로 바뀌어요. <code>ka</code>→か, <code>kka</code>→っか, <code>nn</code>→ん, <code>-</code>→ー</li>
+          <li><b>대문자</b>로 치면 가타카나가 돼요. <code>KOOHII</code>→コーヒー (또는 ア 버튼)</li>
+          <li>작은 글자: <code>xa</code>→ぁ, <code>xtu</code>→っ, 외래어: <code>thi</code>→ティ, <code>fa</code>→ファ</li>
+          <li>일본어 키보드가 있다면 직접 입력해도 돼요.</li>
+          <li><b>읽기(로마자) 입력칸</b>: 헵번식(shi, chi, tsu)이 기본이지만 si, ti, tu도 정답 처리돼요. 한 글자 발음은 한글(카, 시)로 써도 돼요.</li>
+        </ul>
+      </details>
+    </section>`;
+    $$('.level-card').forEach((b) => b.addEventListener('click', () => { level = b.dataset.level; store.setting('level', level); draw(); }));
+    $$('#scriptSeg button').forEach((b) => b.addEventListener('click', () => { script = b.dataset.s; store.setting('script', script); draw(); }));
+    $$('#countSeg button').forEach((b) => b.addEventListener('click', () => { count = +b.dataset.n; store.setting('count', count); draw(); }));
+    $('#instantSw').addEventListener('change', (e) => { instant = e.target.checked; store.setting('instant', instant); draw(); });
+    $('#startBtn').addEventListener('click', () => startQuiz({ level, script, count, seed: newSeed() }));
+  };
+  draw();
+}
+
+const newSeed = () => (Math.floor(Math.random() * 2 ** 31) ^ Date.now()) >>> 0;
+
+function startQuiz(config, { instant } = {}) {
+  const questions = generateQuiz(config);
+  session = {
+    config, questions, instant: instant ?? store.setting('instant'),
+    answers: Array(questions.length).fill(null), results: Array(questions.length).fill(null),
+    hints: Array(questions.length).fill(false), i: 0, start: Date.now(), combo: 0, maxCombo: 0, done: false,
+  };
+  // iOS: 사용자 탭 안에서 첫 소리를 재생해야 해요
+  const q0 = questions[0];
+  if (q0 && q0.audio && q0.autoPlay) speak(q0.audio);
+  location.hash = '#/quiz/play';
+}
+
+// =========================================================
+//  퀴즈 풀기
+// =========================================================
+function renderPlay({ autoplay = false } = {}) {
+  if (!session || session.done) { location.replace('#/quiz'); return; }
+  const S = session;
+  const q = S.questions[S.i];
+  const n = S.questions.length;
+  const answered = S.results[S.i] !== null && S.instant;
+  const prevCat = S.i > 0 ? S.questions[S.i - 1].cat : null;
+  const catStart = prevCat !== q.cat;
+  const elapsed = () => { const s = Math.floor((Date.now() - S.start) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+  view.innerHTML = `
+  <header class="quiz-top">
+    <button class="icon-btn" id="quitBtn" aria-label="그만두기">✕</button>
+    <div class="qbar"><i style="width:${((S.i + (answered ? 1 : 0)) / n) * 100}%"></i></div>
+    <span class="qcount">${S.i + 1}/${n}</span>
+  </header>
+  <div class="quiz-meta">
+    <span class="cat-badge cat-${q.cat}">${CAT_LABEL[q.cat]}</span>
+    <span class="type-lb">${esc(q.typeLabel)}</span>
+    <span class="spacer"></span>
+    ${S.instant && S.combo >= 2 ? `<span class="combo">🔥 ${S.combo}연속</span>` : ''}
+    <span class="timer" id="timer">⏱ ${elapsed()}</span>
+  </div>
+  ${catStart ? `<div class="sec-intro">${q.cat === 'mc' ? '📝 객관식 — 알맞은 답을 고르세요' : q.cat === 'sa' ? '✏️ 주관식 — 답을 직접 입력하세요' : '📄 서술형 — 문장·표현 단위로 길게 써 보세요'}</div>` : ''}
+  <section class="qcard">
+    <p class="q-prompt">${esc(q.prompt)}</p>
+    ${q.display ? `<div class="q-display ${[...q.display].length > 4 ? 'long' : ''}" lang="ja">${esc(q.display)}</div>` : ''}
+    ${q.displayHtml ? `<div class="q-display html">${q.displayHtml}</div>` : ''}
+    ${q.audio ? `<div class="q-audio">
+      <button class="audio-big" data-speak="${esc(q.audio)}" aria-label="다시 듣기">🔊</button>
+      <button class="audio-slow" data-speak="${esc(q.audio)}" data-slow="1">🐢 천천히</button></div>` : ''}
+    <div id="answerArea"></div>
+    <div id="hintArea"></div>
+  </section>
+  <div id="feedback"></div>
+  <footer class="quiz-actions" id="actions"></footer>`;
+
+  const timer = setInterval(() => { const t = $('#timer'); if (t) t.textContent = `⏱ ${elapsed()}`; }, 1000);
+  onCleanup(() => clearInterval(timer));
+  $('#quitBtn').addEventListener('click', () => {
+    if (confirm('퀴즈를 그만둘까요? 지금까지 푼 내용은 저장되지 않아요.')) { session = null; location.hash = '#/quiz'; }
+  });
+
+  const area = $('#answerArea');
+  if (q.cat === 'mc') {
+    area.innerHTML = `<div class="options ${q.options.some((o) => o.ja) ? 'ja-opts' : ''}">${q.options.map((o, i) => `
+      <button class="opt" data-i="${i}" ${o.ja ? 'lang="ja"' : ''}><span class="opt-no">${'ABCD'[i]}</span><span class="opt-l">${esc(o.label)}</span>${o.sub ? `<span class="opt-sub">${esc(o.sub)}</span>` : ''}</button>`).join('')}</div>`;
+    const opts = $$('.opt', area);
+    const sel = S.answers[S.i];
+    if (sel !== null) opts[sel]?.classList.add('selected');
+    if (S.hints[S.i]) applyFiftyFifty(q, opts);
+    opts.forEach((b) => b.addEventListener('click', () => {
+      if (S.instant && S.results[S.i] !== null) return;
+      const i = +b.dataset.i;
+      S.answers[S.i] = i;
+      opts.forEach((x) => x.classList.toggle('selected', x === b));
+      if (S.instant) submitCurrent();
+      else drawActions();
+    }));
+  } else {
+    const inp = q.input;
+    area.innerHTML = `
+      <div class="answer-box ${inp.long ? 'long' : ''}">
+        ${inp.mode === 'kana' ? `<div class="kana-mode"><button class="kmode" id="kmode" aria-label="히라가나/가타카나 전환">${inp.kata ? 'ア' : 'あ'}</button></div>` : ''}
+        <input id="ans" class="ans-input" type="text" inputmode="${inp.mode === 'kana' ? 'latin' : 'text'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
+          placeholder="${esc(inp.placeholder)}" ${inp.mode === 'kana' ? 'lang="ja"' : ''} value="${esc(S.answers[S.i] ?? '')}">
+      </div>
+      ${inp.mode === 'kana' ? `<div class="kana-keys">${['ー', 'っ', 'ゃ', 'ゅ', 'ょ', 'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', '⌫'].map((k) => `<button data-k="${k}" lang="ja">${k}</button>`).join('')}</div>` : ''}`;
+    const el = $('#ans');
+    let kata = !!inp.kata;
+    const conv = () => {
+      if (inp.mode !== 'kana') return;
+      const v = el.value;
+      const out = romajiToKana(v, { kata, finalize: false });
+      if (out !== v) el.value = out;
+    };
+    el.addEventListener('input', (e) => {
+      if (e.isComposing) return;
+      conv(); S.answers[S.i] = el.value; drawActions();
+    });
+    el.addEventListener('compositionend', () => { conv(); S.answers[S.i] = el.value; drawActions(); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        if (S.instant && S.results[S.i] !== null) { goNext(); return; }
+        if (el.value.trim()) { if (S.instant) submitCurrent(); else goNext(); }
+      }
+    });
+    if (inp.mode === 'kana') {
+      $('#kmode').addEventListener('click', () => {
+        kata = !kata; $('#kmode').textContent = kata ? 'ア' : 'あ';
+        el.focus();
+      });
+      $$('.kana-keys button').forEach((b) => b.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); // 키보드 유지
+        const k = b.dataset.k;
+        if (k === '⌫') el.value = [...el.value].slice(0, -1).join('');
+        else el.value = romajiToKana(el.value, { kata, finalize: true }) + (kata && k !== 'ー' ? hiraToKata(k) : k);
+        S.answers[S.i] = el.value; drawActions();
+      }));
+    }
+    if (S.hints[S.i]) $('#hintArea').innerHTML = `<p class="hint">💡 ${esc(q.hint)}</p>`;
+    if (!(S.instant && S.results[S.i] !== null)) setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }, 50);
+  }
+
+  function applyFiftyFifty(qq, opts) {
+    const wrong = opts.filter((o) => +o.dataset.i !== qq.answerIndex);
+    // 결정적으로 두 개 제거 (문제 번호 기준)
+    [wrong[qq.no % wrong.length], wrong[(qq.no + 1) % wrong.length]].forEach((o) => { o.disabled = true; o.classList.add('removed'); });
+  }
+
+  function useHint() {
+    S.hints[S.i] = true;
+    if (q.cat === 'mc') applyFiftyFifty(q, $$('.opt'));
+    else $('#hintArea').innerHTML = `<p class="hint">💡 ${esc(q.hint)}</p>`;
+    drawActions();
+  }
+
+  function submitCurrent() {
+    const ans = q.cat === 'mc' ? S.answers[S.i] : (S.answers[S.i] ?? '').trim();
+    if (q.cat !== 'mc' && q.input.mode === 'kana') {
+      S.answers[S.i] = romajiToKana(ans, { kata: false, finalize: true });
+      const el = $('#ans'); if (el) el.value = S.answers[S.i];
+    }
+    const r = grade(q, S.answers[S.i]);
+    S.results[S.i] = r;
+    if (r.ok) { S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo); } else S.combo = 0;
+    sfx(r.ok);
+    showFeedback(r);
+    drawActions();
+    const bar = $('.qbar i'); if (bar) bar.style.width = `${((S.i + 1) / n) * 100}%`;
+    const c = $('.combo'); if (c) c.remove();
+    if (r.ok && S.combo >= 2) $('.quiz-meta .spacer').insertAdjacentHTML('afterend', `<span class="combo pop">🔥 ${S.combo}연속</span>`);
+  }
+
+  function showFeedback(r) {
+    if (q.cat === 'mc') {
+      $$('.opt').forEach((b) => {
+        const i = +b.dataset.i;
+        b.disabled = true;
+        if (i === q.answerIndex) b.classList.add('correct');
+        else if (i === S.answers[S.i]) b.classList.add('wrong');
+      });
+    } else {
+      const el = $('#ans'); el.readOnly = true; el.classList.add(r.ok ? 'correct' : 'wrong');
+    }
+    $('#feedback').innerHTML = `
+      <section class="fb ${r.ok ? 'ok' : 'ng'}">
+        <h3>${r.ok ? '⭕ 정답!' : '❌ 아쉬워요'}</h3>
+        ${!r.ok ? `<p class="fb-ans">정답: <b lang="ja">${esc(q.answerText)}</b></p>` : ''}
+        ${r.note ? `<p class="fb-note">${esc(r.note)}</p>` : ''}
+        <div class="explain">${q.explain(S.answers[S.i])}</div>
+        ${q.speakAfter || q.audio ? speakBtn(q.speakAfter || q.audio, '발음 듣기', 'small') : ''}
+      </section>`;
+    setTimeout(() => $('#feedback').scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+  }
+
+  function goNext() {
+    if (S.i < n - 1) {
+      S.i++;
+      renderPlay({ autoplay: true });
+      window.scrollTo(0, 0);
+    } else finishQuiz();
+  }
+  function goPrev() { if (S.i > 0) { S.i--; renderPlay(); window.scrollTo(0, 0); } }
+
+  function drawActions() {
+    const act = $('#actions');
+    const has = S.answers[S.i] !== null && S.answers[S.i] !== '';
+    const graded = S.results[S.i] !== null;
+    const last = S.i === n - 1;
+    if (S.instant) {
+      if (graded) act.innerHTML = `<button class="btn primary big" id="nextBtn">${last ? '결과 보기' : '다음 문제'}</button>`;
+      else act.innerHTML = `
+        <button class="btn ghost" id="hintBtn" ${S.hints[S.i] ? 'disabled' : ''}>💡 힌트${q.cat === 'mc' ? ' (50:50)' : ''}</button>
+        <button class="btn ghost" id="skipBtn">모르겠어요</button>
+        ${q.cat !== 'mc' ? `<button class="btn primary" id="checkBtn" ${has ? '' : 'disabled'}>확인</button>` : ''}`;
+    } else {
+      act.innerHTML = `
+        <button class="btn ghost" id="prevBtn" ${S.i === 0 ? 'disabled' : ''}>‹ 이전</button>
+        <button class="btn ghost" id="hintBtn" ${S.hints[S.i] ? 'disabled' : ''}>💡 힌트</button>
+        <button class="btn primary" id="nextBtn">${last ? '제출하기' : '다음 ›'}</button>`;
+    }
+    $('#nextBtn')?.addEventListener('click', () => {
+      if (!S.instant && last) {
+        const empty = S.answers.filter((a) => a === null || a === '').length;
+        if (empty && !confirm(`아직 안 푼 문제가 ${empty}개 있어요. 제출할까요?`)) return;
+      }
+      goNext();
+    });
+    $('#prevBtn')?.addEventListener('click', goPrev);
+    $('#hintBtn')?.addEventListener('click', useHint);
+    $('#checkBtn')?.addEventListener('click', submitCurrent);
+    $('#skipBtn')?.addEventListener('click', () => { S.answers[S.i] = S.answers[S.i] || null; if (q.cat !== 'mc') S.answers[S.i] = ''; submitCurrent(); });
+  }
+
+  drawActions();
+  if (answered) showFeedback(S.results[S.i]);
+  if (autoplay && q.audio && q.autoPlay) speak(q.audio);
+}
+
+function finishQuiz() {
+  const S = session;
+  // 시험 모드: 마지막에 일괄 채점
+  S.questions.forEach((q, i) => {
+    if (q.cat !== 'mc' && q.input.mode === 'kana' && S.answers[i]) S.answers[i] = romajiToKana(S.answers[i], { finalize: true });
+    if (S.results[i] === null) S.results[i] = grade(q, S.answers[i]);
+  });
+  const score = S.results.filter((r) => r.ok).length;
+  S.questions.forEach((q, i) => store.record(q.chars || [], S.results[i].ok));
+  store.addHistory({ date: Date.now(), level: S.config.level, script: S.config.script, score, total: S.questions.length });
+  const payload = {
+    v: 1, l: S.config.level, sc: S.config.script, n: S.config.count, s: S.config.seed, idx: S.config.idx || null,
+    a: S.answers, t: Math.round((Date.now() - S.start) / 1000), h: S.hints.map((x) => (x ? 1 : 0)).join(''), c: S.maxCombo, d: Date.now(),
+  };
+  store.set('lastResult', payload);
+  S.done = true;
+  session = null;
+  location.hash = '#/result';
+}
+
+// =========================================================
+//  결과
+// =========================================================
+function buildResult(p) {
+  const config = { level: p.l, script: p.sc, count: p.n, seed: p.s, idx: p.idx || undefined };
+  const qs = generateQuiz(config);
+  const rows = qs.map((q, i) => {
+    const a = p.a[i] ?? null;
+    const r = grade(q, a);
+    return { q, a, r, hint: p.h ? p.h[i] === '1' : false };
+  });
+  return { config, rows, score: rows.filter((x) => x.r.ok).length, total: rows.length };
+}
+
+function renderResult(p, { shared = false } = {}) {
+  if (!p) { view.innerHTML = '<section class="pad center"><p>결과가 없어요.</p><a class="btn primary" href="#/quiz">퀴즈 풀러 가기</a></section>'; return; }
+  const R = buildResult(p);
+  let filter = p.f === 'wrong' ? 'wrong' : 'all';
+  const pct = Math.round((R.score / Math.max(1, R.total)) * 100);
+  const lv = LEVELS[p.l];
+  const msg = pct === 100 ? '완벽해요! 🎉' : pct >= 80 ? '아주 잘했어요! 👏' : pct >= 60 ? '좋아요, 조금만 더! 💪' : pct >= 40 ? '복습하면 금방 늘어요 🙂' : '천천히 다시 해봐요 🌱';
+  const cats = ['mc', 'sa', 'es'].map((c) => {
+    const rs = R.rows.filter((x) => x.q.cat === c);
+    return { key: c, label: CAT_LABEL[c], ok: rs.filter((x) => x.r.ok).length, total: rs.length };
+  }).filter((c) => c.total);
+  const wrongIdx = R.rows.map((x, i) => (x.r.ok ? -1 : i)).filter((i) => i >= 0);
+  const weak = [...new Set(R.rows.filter((x) => !x.r.ok).flatMap((x) => x.q.chars || []))].filter((c) => KANA_BY_CHAR.has(c)).slice(0, 14);
+  const t = p.t || 0;
+
+  view.innerHTML = `
+  <header class="result-top">
+    <a class="icon-btn" href="#/quiz" aria-label="퀴즈로">‹</a>
+    <h1>${shared ? '공유된 결과' : '퀴즈 결과'}</h1>
+    <div class="seg small-seg" id="filterSeg" role="tablist" aria-label="보기 설정">
+      <button data-f="all">전체</button><button data-f="wrong">틀린 문제</button>
+    </div>
+  </header>
+  ${shared ? '<div class="shared-banner">친구가 공유한 퀴즈 결과예요. 같은 문제로 도전해 볼까요? 👇</div>' : ''}
+  <section class="score-card">
+    <div class="sc-top"><span class="lv-badge lv-${p.l} inv">${lv.emoji} ${lv.label}</span><span>${esc(SCRIPT_LABEL[p.sc])}</span></div>
+    <div class="sc-main"><b>${R.score}</b><span>/ ${R.total}</span></div>
+    <div class="sc-pct">${pct}점 · ${msg}</div>
+    <div class="sc-cats">${cats.map((c) => `<div class="sc-cat"><small>${c.label}</small><div class="bar"><i style="width:${(c.ok / c.total) * 100}%"></i></div><b>${c.ok}/${c.total}</b></div>`).join('')}</div>
+    <div class="sc-foot">⏱ ${Math.floor(t / 60)}분 ${t % 60}초${p.c >= 3 ? ` · 🔥 최대 ${p.c}연속` : ''}${p.h && p.h.includes('1') ? ` · 💡 힌트 ${p.h.split('').filter((x) => x === '1').length}회` : ''}</div>
+  </section>
+  ${weak.length ? `<section class="card"><h3 class="card-title">복습할 글자</h3><div class="chip-row">${weak.map((c) => `<a class="kchip" lang="ja" href="#/char/${encodeURIComponent(c)}">${c}</a>`).join('')}</div></section>` : ''}
+  <section class="result-actions">
+    ${shared ? '<button class="btn primary" id="challengeBtn">같은 문제로 도전하기</button>' : `
+    ${wrongIdx.length ? `<button class="btn primary" id="retryBtn">틀린 ${wrongIdx.length}문제 다시 풀기</button>` : ''}
+    <button class="btn ghost" id="againBtn">같은 설정으로 새 퀴즈</button>`}
+  </section>
+  <h2 class="list-title" id="listTitle"></h2>
+  <section id="qlist" class="qlist"></section>
+  <div class="share-fab-wrap"><button class="share-fab" id="shareBtn">📤 공유하기</button></div>`;
+
+  const drawList = () => {
+    $$('#filterSeg button').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
+    const rows = R.rows.map((x, i) => ({ ...x, i })).filter((x) => filter === 'all' || !x.r.ok);
+    $('#listTitle').textContent = filter === 'all' ? `전체 문제 해설 (${R.total})` : `틀린 문제 해설 (${rows.length})`;
+    $('#qlist').innerHTML = rows.length ? rows.map(({ q, a, r, hint, i }) => `
+      <article class="qitem ${r.ok ? 'ok' : 'ng'}">
+        <div class="qi-head">
+          <span class="qi-mark">${r.ok ? '○' : '✕'}</span>
+          <span class="qi-no">Q${i + 1}</span>
+          <span class="cat-badge cat-${q.cat}">${CAT_LABEL[q.cat]}</span>
+          <span class="qi-type">${esc(q.typeLabel)}</span>
+          ${hint ? '<span class="qi-hint">💡</span>' : ''}
+        </div>
+        <p class="qi-prompt">${esc(q.prompt)}</p>
+        ${q.display ? `<div class="qi-display" lang="ja">${esc(q.display)}</div>` : ''}
+        ${q.displayHtml ? `<div class="qi-display html">${q.displayHtml}</div>` : ''}
+        ${q.audio ? `<div class="qi-audio">${speakBtn(q.audio, '문제 다시 듣기', 'small')}</div>` : ''}
+        <dl class="qi-ans">
+          <div class="${r.ok ? 'ok' : 'ng'}"><dt>내 답</dt><dd lang="ja">${esc(userAnswerText(q, a))}</dd></div>
+          ${!r.ok ? `<div class="right"><dt>정답</dt><dd lang="ja">${esc(q.answerText)}</dd></div>` : ''}
+        </dl>
+        ${r.note ? `<p class="fb-note">${esc(r.note)}</p>` : ''}
+        <div class="explain">${q.explain(a)}</div>
+      </article>`).join('') : '<div class="empty-state">🎉 틀린 문제가 없어요! 만점이에요.</div>';
+  };
+  drawList();
+  $('#filterSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    filter = b.dataset.f;
+    if (!shared) { const lr = store.get('lastResult'); if (lr) store.set('lastResult', { ...lr, f: filter }); }
+    drawList();
+  });
+
+  $('#retryBtn')?.addEventListener('click', () => {
+    const base = R.config.idx ? R.config.idx : null;
+    const idx = wrongIdx.map((i) => (base ? base[i] : i));
+    startQuiz({ level: p.l, script: p.sc, count: p.n, seed: p.s, idx });
+  });
+  $('#againBtn')?.addEventListener('click', () => startQuiz({ level: p.l, script: p.sc, count: p.n, seed: newSeed() }));
+  $('#challengeBtn')?.addEventListener('click', () => startQuiz({ level: p.l, script: p.sc, count: p.n, seed: p.s, idx: p.idx || undefined }));
+  $('#shareBtn').addEventListener('click', () => openShare(p, R, () => filter, { pct, msg, cats }));
+}
+
+// ---------- 공유 시트 ----------
+function shareUrl(p, filter) {
+  const payload = { ...p, f: filter };
+  return `${location.origin}${location.pathname}#/r/${encodeState(payload)}`;
+}
+
+function openShare(p, R, getFilter, { pct, msg, cats }) {
+  const filter = getFilter();
+  const lv = LEVELS[p.l];
+  const rows = R.rows.map((x, i) => ({ ...x, i })).filter((x) => filter === 'all' || !x.r.ok);
+  const data = {
+    title: `${lv.emoji} ${lv.label} 퀴즈 결과`,
+    subtitle: `${SCRIPT_LABEL[p.sc]} · ${R.total}문제 · ${msg}`,
+    score: R.score, total: R.total, percent: pct,
+    cats: cats.map((c) => ({ label: c.label, ok: c.ok, total: c.total })),
+    filterLabel: filter === 'all' ? '전체' : '틀린 문제만',
+    dateText: new Date(p.d || Date.now()).toLocaleDateString('ko-KR'),
+    items: rows.map(({ q, a, r, i }) => ({
+      no: i + 1, ok: r.ok, cat: CAT_LABEL[q.cat], type: q.typeLabel, prompt: q.prompt,
+      show: q.display || (q.displayHtml ? q.displayHtml.replace(/<[^>]+>/g, '') : q.audio ? '🔊 (듣기 문제)' : ''),
+      user: userAnswerText(q, a), answer: q.answerText, note: r.note,
+    })),
+  };
+  const url = shareUrl(p, filter);
+  const text = `[가나도장] ${lv.label} 퀴즈 ${R.score}/${R.total} (${pct}점)! ${filter === 'wrong' ? '틀린 문제 해설' : '전체 해설'} 보기 👉`;
+  let blob = null, file = null, objUrl = null;
+
+  const close = modal(`
+    <h2>결과 공유하기</h2>
+    <p class="muted small">지금 보고 있는 <b>${filter === 'all' ? '전체 문제' : '틀린 문제만'}</b> 화면으로 공유돼요.</p>
+    <div class="share-preview" id="sharePrev"><div class="spinner"></div></div>
+    <div class="share-grid">
+      <button class="share-opt kakao" id="sKakao"><span class="so-ico">💬</span>카카오톡</button>
+      <button class="share-opt" id="sSave"><span class="so-ico">🖼️</span>이미지 저장</button>
+      <button class="share-opt" id="sMore"><span class="so-ico">📤</span>다른 앱</button>
+      <button class="share-opt" id="sLink"><span class="so-ico">🔗</span>링크 복사</button>
+    </div>
+    <p class="muted tiny center" id="shareTip">${isIOS ? '미리보기 이미지를 길게 눌러 ‘사진 앱에 저장’할 수도 있어요.' : ''}</p>
+  `, { cls: 'sheet' });
+
+  // 이미지 생성
+  setTimeout(async () => {
+    try {
+      const cv = drawResult(data);
+      blob = await canvasToBlob(cv);
+      file = new File([blob], `kana-quiz-${Date.now()}.png`, { type: 'image/png' });
+      objUrl = URL.createObjectURL(blob);
+      const prev = $('#sharePrev');
+      if (prev) prev.innerHTML = `<img src="${objUrl}" alt="퀴즈 결과 이미지">`;
+    } catch (e) {
+      const prev = $('#sharePrev'); if (prev) prev.innerHTML = '<p class="muted">이미지를 만들지 못했어요.</p>';
+    }
+  }, 30);
+  const ready = () => { if (!file) { toast('이미지를 만드는 중이에요. 잠시만요!'); return false; } return true; };
+
+  $('#sKakao').addEventListener('click', async () => {
+    if (!ready()) return;
+    try {
+      if (kakaoEnabled()) { await kakaoShare({ file, title: data.title, description: `${R.score}/${R.total} (${pct}점) · ${data.filterLabel} 해설`, url }); return; }
+      if (await shareFile(file, `${text} ${url}`)) return; // iOS 공유 시트 → 카카오톡 선택
+      if (await shareLink(url, text)) return;
+      await copyText(`${text} ${url}`); toast('링크를 복사했어요. 카카오톡에 붙여넣어 주세요!');
+    } catch (e) { if (e && e.name !== 'AbortError') toast('공유를 완료하지 못했어요'); }
+  });
+  $('#sSave').addEventListener('click', async () => {
+    if (!ready()) return;
+    try {
+      if (isIOS && canShareFiles(file)) { await shareFile(file); toast('공유 시트에서 ‘이미지 저장’을 누르세요'); return; }
+      downloadBlob(blob, file.name); toast('이미지를 저장했어요');
+    } catch (e) { if (e && e.name !== 'AbortError') downloadBlob(blob, file.name); }
+  });
+  $('#sMore').addEventListener('click', async () => {
+    try {
+      if (file && await shareFile(file, `${text} ${url}`)) return;
+      if (await shareLink(url, text)) return;
+      await copyText(url); toast('이 브라우저는 공유를 지원하지 않아 링크를 복사했어요');
+    } catch (e) { /* 취소 */ }
+  });
+  $('#sLink').addEventListener('click', async () => {
+    const ok = await copyText(url);
+    toast(ok ? '링크를 복사했어요!' : '복사하지 못했어요');
+  });
+  onCleanup(() => { if (objUrl) URL.revokeObjectURL(objUrl); });
+  return close;
+}
+
+// =========================================================
+//  설정
+// =========================================================
+function renderSettings() {
+  const s = store.get('settings');
+  view.innerHTML = `
+  <header class="page-head slim"><a class="icon-btn" href="#/" aria-label="홈으로">‹</a><h1>설정</h1><span></span></header>
+  <section class="card">
+    <h3 class="card-title">음성</h3>
+    <label class="range-row">발음 속도 <b id="rateV">${s.rate.toFixed(2)}x</b>
+      <input type="range" min="0.5" max="1.2" step="0.05" value="${s.rate}" id="rate"></label>
+    <div class="row-btns">${speakBtn('こんにちは、ひらがなを べんきょうしましょう。', '음성 테스트', 'primary')}</div>
+    <p class="muted small">${!ttsSupported() ? '⚠️ 이 브라우저는 음성 합성을 지원하지 않아요.' : hasJapaneseVoice() ? '✅ 일본어 음성을 찾았어요.' : '⚠️ 일본어 음성을 찾지 못했어요. iPhone: 설정 > 손쉬운 사용 > 읽기 및 말하기 > 음성 > 일본어에서 음성을 내려받을 수 있어요.'}</p>
+  </section>
+  <section class="card">
+    <h3 class="card-title">퀴즈</h3>
+    <label class="switch-row"><span><b>효과음</b><small>정답/오답 소리</small></span><input type="checkbox" id="sfxSw" ${s.sfx !== false ? 'checked' : ''}><i class="switch"></i></label>
+    <label class="switch-row"><span><b>바로 채점</b><small>한 문제마다 정답·해설 보기</small></span><input type="checkbox" id="instSw" ${s.instant ? 'checked' : ''}><i class="switch"></i></label>
+  </section>
+  <section class="card">
+    <h3 class="card-title">앱</h3>
+    <button class="btn ghost full" id="installGuide">📲 홈 화면에 추가하는 방법</button>
+    <button class="btn danger full" id="resetBtn">학습 기록 모두 지우기</button>
+    <p class="muted small">학습 기록은 이 기기의 브라우저에만 저장돼요. (서버로 전송되지 않아요)</p>
+  </section>
+  <section class="card about">
+    <h3 class="card-title">정보</h3>
+    <p class="small">획순 데이터: <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener">KanjiVG</a> (Ulrich Apel, CC BY-SA 3.0)</p>
+    <p class="small muted">발음은 기기에 내장된 음성 합성(Web Speech API)을 사용해요.</p>
+  </section>`;
+  $('#rate').addEventListener('input', (e) => { const v = +e.target.value; store.setting('rate', v); $('#rateV').textContent = `${v.toFixed(2)}x`; });
+  $('#sfxSw').addEventListener('change', (e) => store.setting('sfx', e.target.checked));
+  $('#instSw').addEventListener('change', (e) => store.setting('instant', e.target.checked));
+  $('#installGuide').addEventListener('click', showInstallGuide);
+  $('#resetBtn').addEventListener('click', () => {
+    if (confirm('외운 글자, 퀴즈 기록, 통계가 모두 지워져요. 계속할까요?')) { store.reset(); toast('초기화했어요'); renderSettings(); }
+  });
+}
+
+// =========================================================
+//  라우터
+// =========================================================
+let ignoreNextHash = false;
+function router() {
+  if (ignoreNextHash) { ignoreNextHash = false; return; }
+  const hash = location.hash.slice(1) || '/';
+  const parts = hash.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+
+  // 퀴즈 도중 이탈 확인
+  if (session && !session.done && !(parts[0] === 'quiz' && parts[1] === 'play')) {
+    const anyAnswered = session.answers.some((a) => a !== null && a !== '');
+    if (anyAnswered && !confirm('퀴즈를 그만둘까요? 지금까지 푼 내용은 저장되지 않아요.')) {
+      ignoreNextHash = true; location.hash = '#/quiz/play'; return;
+    }
+    session = null;
+  }
+
+  cleanups.forEach((f) => { try { f(); } catch (e) { /* noop */ } });
+  cleanups = [];
+  $$('.modal-wrap').forEach((m) => m.remove());
+
+  const tab = parts[0] || 'home';
+  const focus = parts[0] === 'quiz' && parts[1] === 'play';
+  document.body.classList.toggle('focus-mode', focus);
+  $$('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (tab === 'char' ? 'chart' : tab === 'result' || tab === 'r' ? 'quiz' : tab)));
+
+  switch (parts[0]) {
+    case undefined: renderHome(); break;
+    case 'chart': renderChart(parts[1] === 'kata' ? 'kata' : 'hira'); break;
+    case 'char': renderChar(parts[1]); break;
+    case 'write': renderWrite(parts[1]); break;
+    case 'quiz': if (parts[1] === 'play') renderPlay(); else renderQuizSetup(); break;
+    case 'result': renderResult(store.get('lastResult')); break;
+    case 'r': renderResult(decodeState(parts[1] || ''), { shared: true }); break;
+    case 'settings': renderSettings(); break;
+    default: renderHome();
+  }
+  window.scrollTo(0, 0);
+}
+
+// ---------- 시작 ----------
+if (store.setting('sfx') === undefined) store.setting('sfx', true);
+initTTS();
+window.addEventListener('hashchange', router);
+router();
+
+// iOS: 키보드가 올라올 때 하단 버튼 위치 보정
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const onVV = () => { document.documentElement.style.setProperty('--kb', `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`); };
+  vv.addEventListener('resize', onVV); vv.addEventListener('scroll', onVV);
+}
+
+// 서비스 워커 (오프라인 지원)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}
+
+// 디버그/테스트용
+window.__kana = { generateQuiz, wordNotes };
