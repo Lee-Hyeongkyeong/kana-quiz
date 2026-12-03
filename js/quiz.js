@@ -877,6 +877,6 @@ export function userAnswerText(q, answer) {
   if (q.cat === 'mc') { const o = q.options[answer]; return o ? o.label : '(무응답)'; }
   const a = String(answer);
   // 작은 글자는 눈으로 구별하기 어려워서 표시해 줘요
-  if (hasSmallKana(a) && !hasSmallKana(q.answerText)) return `${a} (작은 글자 ${[...a].filter((c) => SMALL_KANA.includes(c)).join('')} 포함)`;
+  if (hasSmallKana(a) && !hasSmallKana(q.answerText)) return `${a} [작은 글자 ${[...new Set([...a].filter((c) => SMALL_KANA.includes(c)))].join(' ')}]`;
   return a;
 }

@@ -85,6 +85,102 @@ function weakChars(limit = 12) {
     .sort((a, b) => (b[1].ng - b[1].ok) - (a[1].ng - a[1].ok)).slice(0, limit).map(([c]) => c);
 }
 
+
+// =========================================================
+//  글자 종류 설명 모달 ( ? 버튼 )
+// =========================================================
+const KIND_TABS = [
+  ['basic', '청음'], ['dakuten', '탁음·반탁음'], ['yoon', '요음'], ['small', '작은 글자'], ['extended', '확장 가타카나'],
+];
+const KIND_INFO = {
+  basic: `
+    <h3>청음 (清音) — ‘맑은 소리’, 기본 46자</h3>
+    <p>점이나 동그라미가 <b>붙지 않은</b> 가장 기본 글자예요. 일본어의 출발점!</p>
+    <ul>
+      <li>모음은 <b lang="ja">あ い う え お</b> (a i u e o) 딱 5개</li>
+      <li>자음(k, s, t, n, h, m, y, r, w) + 모음 → <b lang="ja">か</b>(ka), <b lang="ja">さ</b>(sa)…</li>
+      <li>받침 소리 <b lang="ja">ん</b>(n) 하나가 따로 있어요</li>
+    </ul>
+    <p class="ex-line">표에서 가로줄을 <b>행</b>(か행 = かきくけこ), 세로줄을 <b>단</b>(あ단 = あかさたな…)이라고 불러요.</p>`,
+  dakuten: `
+    <h3>탁음 (濁音) — ‘탁한 소리’</h3>
+    <p>청음 오른쪽 위에 <b>점 두 개 ゛</b>(텐텐)을 찍으면 소리가 탁해져요. 20자.</p>
+    <div class="kind-ex" lang="ja"><span>か <i>ka</i></span>→<span>が <i>ga</i></span><span>さ <i>sa</i></span>→<span>ざ <i>za</i></span><span>た <i>ta</i></span>→<span>だ <i>da</i></span><span>は <i>ha</i></span>→<span>ば <i>ba</i></span></div>
+    <h3>반탁음 (半濁音) — ‘반만 탁한 소리’</h3>
+    <p><b>작은 동그라미 ゜</b>(마루)는 <b>は행에만</b> 붙어서 p 소리가 돼요. 5자.</p>
+    <div class="kind-ex" lang="ja"><span>は <i>ha</i></span>→<span>ぱ <i>pa</i></span><span>ひ <i>hi</i></span>→<span>ぴ <i>pi</i></span></div>
+    <p class="ex-line">💡 새 글자를 외우는 게 아니라 <b>점·동그라미 규칙</b>만 알면 돼요! (ぢ·づ는 じ·ず와 소리가 같아 거의 안 써요)</p>`,
+  yoon: `
+    <h3>요음 (拗音) — 두 글자를 합쳐 한 박자</h3>
+    <p>い단 글자(<span lang="ja">き し ち に ひ み り ぎ じ び ぴ</span>) 뒤에 <b>작은 ゃ ゅ ょ</b>를 붙여 한 소리로 읽어요.</p>
+    <div class="kind-ex" lang="ja"><span>き + ゃ</span>→<span>きゃ <i>kya 캬</i></span><span>し + ょ</span>→<span>しょ <i>sho 쇼</i></span></div>
+    <p><b>크기가 아주 중요해요!</b> 크게 쓰면 두 박자로 읽혀서 다른 말이 돼요.</p>
+    <div class="kind-ex" lang="ja"><span>びょういん <i>병원</i></span><span>びよういん <i>미용실</i></span></div>`,
+  small: `
+    <h3>작은 글자 총정리</h3>
+    <p>모양은 같고 <b>크기만 작은</b> 글자들이에요. 글자 칸의 <b>아래쪽 절반</b>에 작게 써요. 보통 글자와 같이 있지 않으면 구별이 어려워서, 퀴즈에서는 <span class="sk-tag">작은 글자</span> 표시를 붙여 알려줘요.</p>
+    <table class="kind-table">
+      <tr><th>종류</th><th>글자</th><th>역할</th></tr>
+      <tr><td>요음</td><td lang="ja">ゃ ゅ ょ</td><td>앞 글자와 합쳐 한 박자 (きゃ = kya)</td></tr>
+      <tr><td>촉음</td><td lang="ja">っ ッ</td><td>다음 자음 앞에서 한 박자 쉬기 (きって = kitte, 킷테)</td></tr>
+      <tr><td>작은 모음</td><td lang="ja">ァ ィ ゥ ェ ォ</td><td>외래어 소리 만들기 (ティ = ti, ファ = fa)</td></tr>
+    </table>
+    <p class="ex-line">💡 직접 쓸 때 헷갈리면: 가나 패드에서 글자를 누른 뒤 <b>小</b> 버튼, 로마자로는 <code>xya</code>→ゃ, <code>xtu</code>→っ</p>`,
+  extended: `
+    <h3>확장 가타카나 — 외래어 전용 조합</h3>
+    <p>일본어에 원래 없는 외국어 소리를 적으려고, 가타카나에 <b>작은 ァ ィ ゥ ェ ォ</b>를 붙여 만든 조합이에요.</p>
+    <div class="kind-ex" lang="ja"><span>テ + ィ</span>→<span>ティ <i>ti</i></span><span>フ + ァ</span>→<span>ファ <i>fa</i></span><span>ウ + ェ</span>→<span>ウェ <i>we</i></span></div>
+    <p>예) <span lang="ja">パーティー</span>(파티), <span lang="ja">カフェ</span>(카페), <span lang="ja">ウェブ</span>(웹). 기본을 다 익힌 뒤 고수 단계에서 배워도 충분해요.</p>`,
+};
+function infoBtn(kind) {
+  return `<button type="button" class="info-btn" data-info="${kind}" aria-label="이게 뭔가요?">?</button>`;
+}
+function showKindInfo(kind) {
+  modal(`<h2>글자 종류 알아보기</h2><div class="kind-tabs">${KIND_TABS.map(([k, lb]) => `<button type="button" data-kt="${k}">${lb}</button>`).join('')}</div><div class="kind-body" id="kindBody"></div>`, {
+    cls: 'sheet',
+    onOpen: (wrap) => {
+      const show = (k) => {
+        wrap.querySelectorAll('[data-kt]').forEach((b) => b.classList.toggle('on', b.dataset.kt === k));
+        wrap.querySelector('#kindBody').innerHTML = KIND_INFO[k];
+      };
+      wrap.querySelector('.kind-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-kt]'); if (b) show(b.dataset.kt); });
+      show(KIND_INFO[kind] ? kind : 'basic');
+    },
+  });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-info]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  showKindInfo(b.dataset.info);
+}, true);
+
+// =========================================================
+//  작은 글자 표시 (ぃ/い 처럼 크기만 다른 글자 구별)
+// =========================================================
+const SMALL_KIND = {};
+'ゃゅょャュョ'.split('').forEach((c) => { SMALL_KIND[c] = '요음'; });
+'っッ'.split('').forEach((c) => { SMALL_KIND[c] = '촉음'; });
+'ぁぃぅぇぉァィゥェォゎヮ'.split('').forEach((c) => { SMALL_KIND[c] = '작은 모음'; });
+const SMALL_RE = /[ゃゅょャュョっッぁぃぅぇぉァィゥェォゎヮ]/g;
+function smallList(str) {
+  return [...new Set((String(str || '').match(SMALL_RE) || []))];
+}
+/** 문자열 속 작은 글자를 강조 (HTML에 사용, 이미 이스케이프된 문자열/HTML에도 안전) */
+function markSmall(html) {
+  return String(html).replace(SMALL_RE, (c) => `<span class="sk" title="작은 글자">${c}</span>`);
+}
+/** "작은 ゃ · 요음" 꼬리표 */
+function smallTags(str, { compact = false } = {}) {
+  const l = smallList(str);
+  if (!l.length) return '';
+  return `<span class="sk-tags">${l.map((c) => `<button type="button" class="sk-tag" data-info="${SMALL_KIND[c] === '요음' ? 'yoon' : 'small'}">작은 <b lang="ja">${c}</b>${compact ? '' : ` · ${SMALL_KIND[c]}`}</button>`).join('')}</span>`;
+}
+function smallText(str) {
+  const l = smallList(str);
+  return l.length ? ` [작은 글자 ${l.join(' ')}]` : '';
+}
+
 // =========================================================
 //  홈
 // =========================================================
@@ -207,20 +303,20 @@ function renderChart(script = 'hira') {
   </div>
   ${showMode === 'hide' ? '<p class="muted small pad-x">발음을 가렸어요. 글자를 길게 누르거나 소리 모드로 바꿔 확인해 보세요.</p>' : ''}
   <section class="chart-sec">
-    <div class="sec-head"><h2>기본 (청음)</h2><span class="muted small">${script === 'hira' ? learnedCount('h') : learnedCount('k')}/46 외움</span></div>
+    <div class="sec-head"><h2>기본 (청음) ${infoBtn('basic')}</h2><span class="muted small">${script === 'hira' ? learnedCount('h') : learnedCount('k')}/46 외움</span></div>
     <div class="vowel-head"><span>a</span><span>i</span><span>u</span><span>e</span><span>o</span></div>
     <div class="kgrid">${BASIC_LAYOUT.map((row) => row.map((i) => cell(i === null ? null : basic[i])).join('')).join('')}</div>
   </section>
   <section class="chart-sec">
-    <div class="sec-head"><h2>탁음 · 반탁음</h2><span class="muted small">゛ 탁점 / ゜ 반탁점</span></div>
+    <div class="sec-head"><h2>탁음 · 반탁음 ${infoBtn('dakuten')}</h2><span class="muted small">゛ 탁점 / ゜ 반탁점</span></div>
     ${grid5(daku)}
   </section>
   <section class="chart-sec">
-    <div class="sec-head"><h2>요음</h2><span class="muted small">작은 ゃゅょ를 붙여 한 박자</span></div>
+    <div class="sec-head"><h2>요음 ${infoBtn('yoon')}</h2><span class="muted small">작은 ゃゅょ를 붙여 한 박자</span></div>
     <div class="kgrid g3">${yoon.map((e) => cell(e, true)).join('')}</div>
   </section>
   ${script === 'kata' ? `<section class="chart-sec">
-    <div class="sec-head"><h2>확장 가타카나</h2><span class="muted small">외래어 표기용 · 고수</span></div>
+    <div class="sec-head"><h2>확장 가타카나 ${infoBtn('extended')}</h2><span class="muted small">외래어 표기용 · 고수</span></div>
     <div class="kgrid g3">${ext.map((e) => cell(e, true)).join('')}</div>
   </section>` : ''}
   <section class="card tip-card">
@@ -279,10 +375,10 @@ function renderChar(ch) {
     <span></span>
   </header>
   <section class="char-hero card">
-    <div class="hero-glyph ${single ? '' : 'text-only'}" id="heroGlyph">${single ? '' : `<span lang="ja">${ch}</span>`}</div>
+    <div class="hero-glyph ${single ? '' : 'text-only'}" id="heroGlyph">${single ? '' : `<span lang="ja">${markSmall(ch)}</span>`}</div>
     <div class="hero-side">
       <div class="hero-r">${esc(e.r)}</div>
-      <div class="hero-ko">[${esc(e.ko)}]</div>
+      <div class="hero-ko">[${esc(e.ko)}]</div>${smallTags(ch) ? `<div class="hero-tags">${smallTags(ch)}</div>` : ''}
       <div class="hero-btns">
         ${speakBtn(ch, '듣기', 'primary')}
         <button class="speak-btn" data-speak="${esc(ch)}" data-slow="1" aria-label="천천히 듣기">🐢<span>천천히</span></button>
@@ -294,7 +390,7 @@ function renderChar(ch) {
     ${sc ? `<div class="fact"><small>획수</small><b>${sc}획</b></div>` : ''}
     ${other ? `<a class="fact link" href="#/char/${encodeURIComponent(other)}"><small>${isK ? '히라가나' : '가타카나'}</small><b lang="ja">${other}</b></a>` : ''}
     ${origin ? `<div class="fact"><small>유래 한자</small><b lang="ja">${origin}</b></div>` : ''}
-    <div class="fact"><small>분류</small><b>${esc(GROUP_LABEL[e.group])}</b></div>
+    <div class="fact"><small>분류 ${infoBtn(e.group === 'handakuten' ? 'dakuten' : e.group)}</small><b>${esc(GROUP_LABEL[e.group])}</b></div>
   </section>
   ${tip ? `<section class="card tip-card"><p>💡 ${esc(tip)}</p></section>` : ''}
   ${conf.length ? `<section class="card warn-card"><h3>⚠️ 헷갈리는 글자</h3>${conf.map((g) => `<div class="conf"><div class="conf-set">${g.set.map((c) => `<a lang="ja" href="#/char/${encodeURIComponent(c)}" class="${c === ch ? 'me' : ''}">${c}<small>${esc(KANA_BY_CHAR.get(c).r)}</small></a>`).join('')}</div><p>${esc(g.note)}</p></div>`).join('')}</section>` : ''}
@@ -588,8 +684,8 @@ function renderPlay({ autoplay = false } = {}) {
   ${catStart ? `<div class="sec-intro">${q.cat === 'mc' ? '📝 객관식 — 알맞은 답을 고르세요' : q.cat === 'sa' ? '✏️ 주관식 — 답을 직접 입력하세요' : '📄 서술형 — 문장·표현 단위로 길게 써 보세요'}</div>` : ''}
   <section class="qcard">
     <p class="q-prompt">${esc(q.prompt)}</p>
-    ${q.display ? `<div class="q-display ${[...q.display].length > 4 ? 'long' : ''}" lang="ja">${esc(q.display)}</div>` : ''}
-    ${q.displayHtml ? `<div class="q-display html">${q.displayHtml}</div>` : ''}
+    ${q.display ? `<div class="q-display ${[...q.display].length > 4 ? 'long' : ''}" lang="ja">${markSmall(esc(q.display))}</div>${smallTags(q.display) ? `<div class="q-tags">${smallTags(q.display)}</div>` : ''}` : ''}
+    ${q.displayHtml ? `<div class="q-display html">${markSmall(q.displayHtml)}</div>` : ''}
     ${q.audio ? `<div class="q-audio">
       <button class="audio-big" data-speak="${esc(q.audio)}" aria-label="다시 듣기">🔊</button>
       <button class="audio-slow" data-speak="${esc(q.audio)}" data-slow="1">🐢 천천히</button></div>` : ''}
@@ -608,7 +704,7 @@ function renderPlay({ autoplay = false } = {}) {
   const area = $('#answerArea');
   if (q.cat === 'mc') {
     area.innerHTML = `<div class="options ${q.options.some((o) => o.ja) ? 'ja-opts' : ''}">${q.options.map((o, i) => `
-      <button class="opt" data-i="${i}" ${o.ja ? 'lang="ja"' : ''}><span class="opt-no">${'ABCD'[i]}</span><span class="opt-l">${esc(o.label)}</span>${o.sub ? `<span class="opt-sub">${esc(o.sub)}</span>` : ''}</button>`).join('')}</div>`;
+      <button class="opt" data-i="${i}" ${o.ja ? 'lang="ja"' : ''}><span class="opt-no">${'ABCD'[i]}</span><span class="opt-l">${o.ja ? markSmall(esc(o.label)) : esc(o.label)}</span>${o.sub ? `<span class="opt-sub">${esc(o.sub)}</span>` : ''}${o.ja && smallList(o.label).length ? `<span class="opt-tag">${smallList(o.label).map((c) => `작은 ${c}`).join(' · ')}</span>` : ''}</button>`).join('')}</div>`;
     const opts = $$('.opt', area);
     const sel = S.answers[S.i];
     if (sel !== null) opts[sel]?.classList.add('selected');
@@ -629,7 +725,7 @@ function renderPlay({ autoplay = false } = {}) {
         <input id="ans" class="ans-input" type="text" inputmode="${inp.mode === 'kana' ? 'latin' : 'text'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
           placeholder="${esc(inp.placeholder)}" ${inp.mode === 'kana' ? 'lang="ja"' : ''} value="${esc(S.answers[S.i] ?? '')}">
       </div>
-      ${inp.mode === 'kana' ? `<div class="pad-toggle-row"><button class="pad-toggle" id="padToggle" type="button">⌨️ <span>가나 패드</span></button><small class="muted">로마자로 치거나, 패드에서 글자를 눌러 입력해요</small></div><div class="kana-pad" id="kanaPad" hidden></div>` : ''}`;
+      ${inp.mode === 'kana' ? `<div class="pad-toggle-row"><button class="pad-toggle" id="padToggle" type="button">⌨️ <span>가나 패드</span></button><small class="muted">로마자로 치거나, 패드에서 글자를 눌러 입력해요</small></div><div class="kana-pad" id="kanaPad" hidden></div>` : ''}<div class="small-notice" id="smallNotice" aria-live="polite"></div>`;
     const el = $('#ans');
     let kata = !!inp.kata;
     const conv = () => {
@@ -728,7 +824,7 @@ function renderPlay({ autoplay = false } = {}) {
     $('#feedback').innerHTML = `
       <section class="fb ${r.ok ? 'ok' : 'ng'}">
         <h3>${r.ok ? '⭕ 정답!' : '❌ 아쉬워요'}</h3>
-        ${!r.ok ? `<p class="fb-ans">정답: <b lang="ja">${esc(q.answerText)}</b></p>` : ''}
+        ${!r.ok ? `<p class="fb-ans">정답: <b lang="ja">${markSmall(esc(q.answerText))}</b> ${smallTags(q.answerText)}</p>` : ''}
         ${r.note ? `<p class="fb-note">${esc(r.note)}</p>` : ''}
         <div class="explain">${q.explain(S.answers[S.i])}</div>
         ${q.speakAfter || q.audio ? speakBtn(q.speakAfter || q.audio, '발음 듣기', 'small') : ''}
@@ -746,6 +842,11 @@ function renderPlay({ autoplay = false } = {}) {
   function goPrev() { if (S.i > 0) { S.i--; renderPlay(); window.scrollTo(0, 0); } }
 
   function drawActions() {
+    const sn = $('#smallNotice');
+    if (sn) {
+      const l = smallList(S.answers[S.i]);
+      sn.innerHTML = l.length ? `입력한 답에 <b>작은 글자</b>가 있어요: ${l.map((c) => `<span class="sk" lang="ja">${c}</span>`).join(' ')} <small>(${[...new Set(l.map((c) => SMALL_KIND[c]))].join(', ')})</small>` : '';
+    }
     const act = $('#actions');
     const has = S.answers[S.i] !== null && S.answers[S.i] !== '';
     const graded = S.results[S.i] !== null;
@@ -869,12 +970,12 @@ function renderResult(p, { shared = false } = {}) {
           ${hint ? '<span class="qi-hint">💡</span>' : ''}
         </div>
         <p class="qi-prompt">${esc(q.prompt)}</p>
-        ${q.display ? `<div class="qi-display" lang="ja">${esc(q.display)}</div>` : ''}
-        ${q.displayHtml ? `<div class="qi-display html">${q.displayHtml}</div>` : ''}
+        ${q.display ? `<div class="qi-display" lang="ja">${markSmall(esc(q.display))} ${smallTags(q.display, { compact: true })}</div>` : ''}
+        ${q.displayHtml ? `<div class="qi-display html">${markSmall(q.displayHtml)}</div>` : ''}
         ${q.audio ? `<div class="qi-audio">${speakBtn(q.audio, '문제 다시 듣기', 'small')}</div>` : ''}
         <dl class="qi-ans">
-          <div class="${r.ok ? 'ok' : 'ng'}"><dt>내 답</dt><dd lang="ja">${esc(userAnswerText(q, a))}</dd></div>
-          ${!r.ok ? `<div class="right"><dt>정답</dt><dd lang="ja">${esc(q.answerText)}</dd></div>` : ''}
+          <div class="${r.ok ? 'ok' : 'ng'}"><dt>내 답</dt><dd lang="ja">${markSmall(esc(userAnswerText(q, a)))}</dd></div>
+          ${!r.ok ? `<div class="right"><dt>정답</dt><dd lang="ja">${markSmall(esc(q.answerText))} ${smallTags(q.answerText, { compact: true })}</dd></div>` : ''}
         </dl>
         ${r.note ? `<p class="fb-note">${esc(r.note)}</p>` : ''}
         <div class="explain">${q.explain(a)}</div>
@@ -917,8 +1018,8 @@ function openShare(p, R, getFilter, { pct, msg, cats }) {
     dateText: new Date(p.d || Date.now()).toLocaleDateString('ko-KR'),
     items: rows.map(({ q, a, r, i }) => ({
       no: i + 1, ok: r.ok, cat: CAT_LABEL[q.cat], type: q.typeLabel, prompt: q.prompt,
-      show: q.display || (q.displayHtml ? q.displayHtml.replace(/<[^>]+>/g, '') : q.audio ? '🔊 (듣기 문제)' : ''),
-      user: userAnswerText(q, a), answer: q.answerText, note: r.note,
+      show: q.display ? q.display + smallText(q.display) : (q.displayHtml ? q.displayHtml.replace(/<[^>]+>/g, '') : q.audio ? '🔊 (듣기 문제)' : ''),
+      user: userAnswerText(q, a), answer: q.answerText + smallText(q.answerText), note: r.note,
     })),
   };
   const url = shareUrl(p, filter);

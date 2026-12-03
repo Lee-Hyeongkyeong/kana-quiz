@@ -481,3 +481,37 @@ code { background: var(--surface-2); border: 1px solid var(--line); border-radiu
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- 글자 종류 설명 (?) ---------- */
+.info-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid currentColor; color: var(--muted); font-size: 12px; font-weight: 800; line-height: 1; vertical-align: 2px; margin-left: 2px; font-family: var(--font); }
+.info-btn:active { background: var(--primary-soft); color: var(--primary); }
+.fact .info-btn { width: 16px; height: 16px; font-size: 10px; vertical-align: 1px; }
+.kind-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 12px -2px 14px; padding: 2px; scrollbar-width: none; }
+.kind-tabs::-webkit-scrollbar { display: none; }
+.kind-tabs button { flex-shrink: 0; padding: 7px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 13.5px; font-weight: 700; color: var(--ink-2); }
+.kind-tabs .on { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+.kind-body h3 { font-size: 16.5px; margin: 16px 0 6px; }
+.kind-body h3:first-child { margin-top: 0; }
+.kind-body p, .kind-body li { font-size: 15px; }
+.kind-body ul { padding-left: 20px; margin: 6px 0; }
+.kind-ex { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 8px 0; font-size: 22px; }
+.kind-ex span { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; padding: 0 4px; }
+.kind-ex i { font-style: normal; font-size: 11.5px; color: var(--muted); font-family: var(--font); }
+.ex-line { background: var(--primary-soft); border-radius: 12px; padding: 8px 12px; font-size: 14px !important; }
+.kind-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+.kind-table th, .kind-table td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
+.kind-table td[lang="ja"] { font-size: 19px; white-space: nowrap; }
+
+/* ---------- 작은 글자 표시 ---------- */
+.sk { color: var(--accent); text-decoration: underline dotted 2px; text-underline-offset: 3px; }
+.sk-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.sk-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; font-family: var(--font); line-height: 1.5; }
+.sk-tag b { font-size: 14px; }
+.q-tags { display: flex; justify-content: center; margin: -8px 0 12px; }
+.opt-tag { font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; margin-top: 3px; font-family: var(--font); }
+.small-notice { font-size: 13px; color: var(--accent); margin-top: 8px; }
+.small-notice:empty { display: none; }
+.small-notice .sk { font-size: 17px; }
+.small-notice small { color: var(--muted); }
+.hero-tags { margin: -6px 0 10px; }
+.qi-display .sk-tags { margin-left: 4px; }
