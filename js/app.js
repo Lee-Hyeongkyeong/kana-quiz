@@ -7,8 +7,12 @@ import { store } from './storage.js';
 import { initTTS, speak, ttsSupported, hasJapaneseVoice } from './tts.js';
 import { strokeSvg, animateStrokes, hasStrokes, strokeCount, WritePad } from './writing.js';
 import {
-  LEVELS, CAT_LABEL, SCRIPT_LABEL, COUNTS, generateQuiz, grade, userAnswerText, splitCounts, wordNotes,
+  LEVELS, CAT_LABEL, SCRIPT_LABEL, COUNTS, generateQuiz, grade, userAnswerText, splitCounts, wordNotes, makeRng,
 } from './quiz.js';
+import { generateAny, packWords, unpackWords } from './vocabquiz.js';
+import {
+  setupVocab, renderVocabRoot, renderVocabFolder, renderFlashcards, folderPickerHtml, folderWordsForQuiz, vocab,
+} from './vocabui.js';
 import {
   encodeState, decodeState, drawResult, canvasToBlob, shareFile, shareLink, canShareFiles, downloadBlob, copyText,
   kakaoEnabled, kakaoShare,
@@ -225,7 +229,7 @@ function renderHome() {
   ${weak.length ? `<section class="card"><h2 class="card-title">자주 틀리는 글자</h2><div class="chip-row">${weak.map((c) => `<a class="kchip" lang="ja" href="#/char/${encodeURIComponent(c)}">${c}</a>`).join('')}</div></section>` : ''}
   <section class="card">
     <h2 class="card-title">최근 퀴즈</h2>
-    ${hist.length ? `<ul class="hist">${hist.map((x) => `<li><span class="lv-badge lv-${x.level}">${LEVELS[x.level].label}</span><span class="hist-mid">${esc(SCRIPT_LABEL[x.script])} · ${x.total}문제<small>${new Date(x.date).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><b class="hist-score">${x.score}/${x.total}</b></li>`).join('')}</ul>` : '<p class="muted">아직 푼 퀴즈가 없어요. 첫 퀴즈에 도전해 볼까요?</p>'}
+    ${hist.length ? `<ul class="hist">${hist.map((x) => `<li><span class="lv-badge lv-${x.level}">${lvInfo(x.level).label}</span><span class="hist-mid">${esc(scLabel(x.script, x.fn))} · ${x.total}문제<small>${new Date(x.date).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small></span><b class="hist-score">${x.score}/${x.total}</b></li>`).join('')}</ul>` : '<p class="muted">아직 푼 퀴즈가 없어요. 첫 퀴즈에 도전해 볼까요?</p>'}
   </section>`;
   const ib = $('#installBtn');
   if (ib) ib.addEventListener('click', showInstallGuide);
@@ -550,14 +554,61 @@ function renderWrite(ch) {
 // =========================================================
 let session = null; // 진행 중인 퀴즈
 
-function renderQuizSetup() {
+function renderQuizSetup({ source: src0, folder: f0 } = {}) {
   const s = store.get('settings');
   let level = s.level, script = s.script, count = s.count, instant = s.instant;
+  let source = src0 || s.quizSource || 'kana';
+  let folder = f0 || s.vocabFolder;
+  if (!vocab.folder(folder)) folder = (vocab.flat().find((f) => vocab.wordsIn(f.id, true).length) || {}).id;
   const draw = () => {
     const c = splitCounts(count);
+    const srcSeg = `
+      <div class="seg wide src-seg" id="srcSeg">
+        <button data-src="kana" class="${source === 'kana' ? 'on' : ''}">あ 가나 퀴즈</button>
+        <button data-src="vocab" class="${source === 'vocab' ? 'on' : ''}">📒 내 단어장</button>
+      </div>`;
+    const tail = `
+      <h2 class="setup-label">문제 수</h2>
+      <div class="seg wide" id="countSeg">
+        ${COUNTS.map((n) => `<button data-n="${n}" class="${count === n ? 'on' : ''}">${n}</button>`).join('')}
+      </div>
+      <p class="mix">객관식 <b>${c.mc}</b> · 주관식 <b>${c.sa}</b> · 서술형 <b>${c.es}</b></p>
+      <label class="switch-row">
+        <span><b>바로 채점</b><small>${instant ? '한 문제 풀 때마다 정답과 해설을 바로 보여줘요' : '시험처럼 끝까지 푼 뒤 한꺼번에 채점해요'}</small></span>
+        <input type="checkbox" id="instantSw" ${instant ? 'checked' : ''}><i class="switch"></i>
+      </label>`;
+    const bind = () => {
+      $$('#srcSeg button').forEach((b) => b.addEventListener('click', () => { source = b.dataset.src; store.setting('quizSource', source); draw(); }));
+      $$('#countSeg button').forEach((b) => b.addEventListener('click', () => { count = +b.dataset.n; store.setting('count', count); draw(); }));
+      $('#instantSw')?.addEventListener('change', (e) => { instant = e.target.checked; store.setting('instant', instant); draw(); });
+    };
+    if (source === 'vocab') {
+      const n = folder ? vocab.wordsIn(folder, true).length : 0;
+      view.innerHTML = `
+      <header class="page-head"><h1>퀴즈</h1></header>
+      <section class="setup">
+        ${srcSeg}
+        <h2 class="setup-label">단어장 폴더 <small class="muted">(하위 폴더 포함)</small></h2>
+        ${folderPickerHtml(folder)}
+        ${vocab.flat().length ? `
+        ${tail}
+        ${n && n < 4 ? '<p class="warn small">⚠️ 단어가 4개보다 적으면 보기 일부를 기본 단어로 채워요. 단어를 더 넣으면 퀴즈가 더 좋아져요.</p>' : ''}
+        ${n && n < count ? `<p class="muted small">이 폴더에는 단어가 ${n}개라서 같은 단어가 다른 유형으로 여러 번 나올 수 있어요.</p>` : ''}
+        <button class="btn primary big" id="startBtn" ${n ? '' : 'disabled'}>시작하기</button>` : ''}
+      </section>`;
+      bind();
+      $$('.vpick-item').forEach((b) => b.addEventListener('click', () => { folder = b.dataset.fid; store.setting('vocabFolder', folder); draw(); }));
+      $('#startBtn')?.addEventListener('click', () => {
+        const cfg = vocabQuizConfig(folder, count);
+        if (!cfg) { toast('단어가 있는 폴더를 골라 주세요'); return; }
+        startQuiz(cfg);
+      });
+      return;
+    }
     view.innerHTML = `
     <header class="page-head"><h1>퀴즈</h1></header>
     <section class="setup">
+      ${srcSeg}
       <h2 class="setup-label">레벨</h2>
       <div class="levels">
         ${Object.entries(LEVELS).map(([k, v]) => `
@@ -593,10 +644,9 @@ function renderQuizSetup() {
         </ul>
       </details>
     </section>`;
+    bind();
     $$('.level-card').forEach((b) => b.addEventListener('click', () => { level = b.dataset.level; store.setting('level', level); draw(); }));
     $$('#scriptSeg button').forEach((b) => b.addEventListener('click', () => { script = b.dataset.s; store.setting('script', script); draw(); }));
-    $$('#countSeg button').forEach((b) => b.addEventListener('click', () => { count = +b.dataset.n; store.setting('count', count); draw(); }));
-    $('#instantSw').addEventListener('change', (e) => { instant = e.target.checked; store.setting('instant', instant); draw(); });
     $('#startBtn').addEventListener('click', () => startQuiz({ level, script, count, seed: newSeed() }));
   };
   draw();
@@ -604,8 +654,30 @@ function renderQuizSetup() {
 
 const newSeed = () => (Math.floor(Math.random() * 2 ** 31) ^ Date.now()) >>> 0;
 
+// 레벨/글자 라벨 (단어장 퀴즈 포함)
+const VOCAB_LV = { label: '단어장', emoji: '📒', desc: '', detail: '' };
+const lvInfo = (l) => LEVELS[l] || VOCAB_LV;
+const scLabel = (sc, fn) => (sc === 'vocab' ? (fn || '내 단어장') : SCRIPT_LABEL[sc] || '');
+
+// 결과 데이터 → 퀴즈 설정 (다시 풀기/도전하기에 사용)
+function configFromPayload(p, extra = {}) {
+  const base = { level: p.l, script: p.sc, count: p.n, seed: p.s };
+  if (p.w) Object.assign(base, { words: unpackWords(p.w), folderName: p.fn, folderId: p.fid });
+  return { ...base, ...extra };
+}
+
+// 단어장 폴더로 퀴즈 설정 만들기
+function vocabQuizConfig(folderId, count) {
+  const fw = folderWordsForQuiz(folderId);
+  if (!fw || !fw.words.length) return null;
+  const seed = newSeed();
+  const words = makeRng(seed ^ 0x5bd1e995).shuffle(fw.words).slice(0, Math.max(count, 4))
+    .map((w) => ({ word: w.word, kana: w.kana, romaji: w.romaji, meaning: w.meaning, example: w.example || '', exampleMeaning: w.exampleMeaning || '', id: w.id }));
+  return { level: 'vocab', script: 'vocab', count, seed, words, folderName: fw.folder.name, folderId };
+}
+
 function startQuiz(config, { instant } = {}) {
-  const questions = generateQuiz(config);
+  const questions = generateAny(config);
   session = {
     config, questions, instant: instant ?? store.setting('instant'),
     answers: Array(questions.length).fill(null), results: Array(questions.length).fill(null),
@@ -890,11 +962,16 @@ function finishQuiz() {
   });
   const score = S.results.filter((r) => r.ok).length;
   S.questions.forEach((q, i) => store.record(q.chars || [], S.results[i].ok));
-  store.addHistory({ date: Date.now(), level: S.config.level, script: S.config.script, score, total: S.questions.length });
+  store.addHistory({ date: Date.now(), level: S.config.level, script: S.config.script, fn: S.config.folderName, score, total: S.questions.length });
   const payload = {
     v: 1, l: S.config.level, sc: S.config.script, n: S.config.count, s: S.config.seed, idx: S.config.idx || null,
     a: S.answers, t: Math.round((Date.now() - S.start) / 1000), h: S.hints.map((x) => (x ? 1 : 0)).join(''), c: S.maxCombo, d: Date.now(),
   };
+  if (S.config.words) {
+    Object.assign(payload, { w: packWords(S.config.words), fn: S.config.folderName, fid: S.config.folderId });
+    // 틀린 단어는 단어장에서 '모름'으로 표시
+    S.questions.forEach((q, i) => { if (!S.results[i].ok && q.wordId && vocab.word(q.wordId)) vocab.setStatus(q.wordId, 'unknown'); });
+  }
   store.set('lastResult', payload);
   S.done = true;
   session = null;
@@ -905,8 +982,8 @@ function finishQuiz() {
 //  결과
 // =========================================================
 function buildResult(p) {
-  const config = { level: p.l, script: p.sc, count: p.n, seed: p.s, idx: p.idx || undefined };
-  const qs = generateQuiz(config);
+  const config = configFromPayload(p, { idx: p.idx || undefined });
+  const qs = generateAny(config);
   const rows = qs.map((q, i) => {
     const a = p.a[i] ?? null;
     const r = grade(q, a);
@@ -920,14 +997,18 @@ function renderResult(p, { shared = false } = {}) {
   const R = buildResult(p);
   let filter = p.f === 'wrong' ? 'wrong' : 'all';
   const pct = Math.round((R.score / Math.max(1, R.total)) * 100);
-  const lv = LEVELS[p.l];
+  const lv = lvInfo(p.l);
   const msg = pct === 100 ? '완벽해요! 🎉' : pct >= 80 ? '아주 잘했어요! 👏' : pct >= 60 ? '좋아요, 조금만 더! 💪' : pct >= 40 ? '복습하면 금방 늘어요 🙂' : '천천히 다시 해봐요 🌱';
   const cats = ['mc', 'sa', 'es'].map((c) => {
     const rs = R.rows.filter((x) => x.q.cat === c);
     return { key: c, label: CAT_LABEL[c], ok: rs.filter((x) => x.r.ok).length, total: rs.length };
   }).filter((c) => c.total);
   const wrongIdx = R.rows.map((x, i) => (x.r.ok ? -1 : i)).filter((i) => i >= 0);
-  const weak = [...new Set(R.rows.filter((x) => !x.r.ok).flatMap((x) => x.q.chars || []))].filter((c) => KANA_BY_CHAR.has(c)).slice(0, 14);
+  const isVocab = !!p.w;
+  const wrongWords = isVocab ? [...new Map(R.rows.filter((x) => !x.r.ok && x.q.wordId !== undefined).map((x) => {
+    const w = R.config.words.find((y) => y.id === x.q.wordId) || {}; return [w.word, w];
+  })).values()].filter((w) => w.word) : [];
+  const weak = isVocab ? [] : [...new Set(R.rows.filter((x) => !x.r.ok).flatMap((x) => x.q.chars || []))].filter((c) => KANA_BY_CHAR.has(c)).slice(0, 14);
   const t = p.t || 0;
 
   view.innerHTML = `
@@ -940,12 +1021,13 @@ function renderResult(p, { shared = false } = {}) {
   </header>
   ${shared ? '<div class="shared-banner">친구가 공유한 퀴즈 결과예요. 같은 문제로 도전해 볼까요? 👇</div>' : ''}
   <section class="score-card">
-    <div class="sc-top"><span class="lv-badge lv-${p.l} inv">${lv.emoji} ${lv.label}</span><span>${esc(SCRIPT_LABEL[p.sc])}</span></div>
+    <div class="sc-top"><span class="lv-badge lv-${p.l} inv">${lv.emoji} ${lv.label}</span><span>${esc(scLabel(p.sc, p.fn))}</span></div>
     <div class="sc-main"><b>${R.score}</b><span>/ ${R.total}</span></div>
     <div class="sc-pct">${pct}점 · ${msg}</div>
     <div class="sc-cats">${cats.map((c) => `<div class="sc-cat"><small>${c.label}</small><div class="bar"><i style="width:${(c.ok / c.total) * 100}%"></i></div><b>${c.ok}/${c.total}</b></div>`).join('')}</div>
     <div class="sc-foot">⏱ ${Math.floor(t / 60)}분 ${t % 60}초${p.c >= 3 ? ` · 🔥 최대 ${p.c}연속` : ''}${p.h && p.h.includes('1') ? ` · 💡 힌트 ${p.h.split('').filter((x) => x === '1').length}회` : ''}</div>
   </section>
+  ${wrongWords.length ? `<section class="card"><h3 class="card-title">다시 볼 단어 <small class="muted">${shared ? '' : '· 단어장에 \'모름\'으로 표시했어요'}</small></h3><div class="chip-row">${wrongWords.map((w) => `<span class="wchip"><b lang="ja">${esc(w.word)}</b><small>${esc(w.meaning)}</small></span>`).join('')}</div></section>` : ''}
   ${weak.length ? `<section class="card"><h3 class="card-title">복습할 글자</h3><div class="chip-row">${weak.map((c) => `<a class="kchip" lang="ja" href="#/char/${encodeURIComponent(c)}">${c}</a>`).join('')}</div></section>` : ''}
   <section class="result-actions">
     ${shared ? '<button class="btn primary" id="challengeBtn">같은 문제로 도전하기</button>' : `
@@ -992,10 +1074,15 @@ function renderResult(p, { shared = false } = {}) {
   $('#retryBtn')?.addEventListener('click', () => {
     const base = R.config.idx ? R.config.idx : null;
     const idx = wrongIdx.map((i) => (base ? base[i] : i));
-    startQuiz({ level: p.l, script: p.sc, count: p.n, seed: p.s, idx });
+    startQuiz(configFromPayload(p, { idx }));
   });
-  $('#againBtn')?.addEventListener('click', () => startQuiz({ level: p.l, script: p.sc, count: p.n, seed: newSeed() }));
-  $('#challengeBtn')?.addEventListener('click', () => startQuiz({ level: p.l, script: p.sc, count: p.n, seed: p.s, idx: p.idx || undefined }));
+  $('#againBtn')?.addEventListener('click', () => {
+    if (isVocab) {
+      const cfg = p.fid && vocabQuizConfig(p.fid, p.n);
+      startQuiz(cfg || configFromPayload(p, { seed: newSeed() }));
+    } else startQuiz(configFromPayload(p, { seed: newSeed() }));
+  });
+  $('#challengeBtn')?.addEventListener('click', () => startQuiz(configFromPayload(p, { idx: p.idx || undefined })));
   $('#shareBtn').addEventListener('click', () => openShare(p, R, () => filter, { pct, msg, cats }));
 }
 
@@ -1007,11 +1094,11 @@ function shareUrl(p, filter) {
 
 function openShare(p, R, getFilter, { pct, msg, cats }) {
   const filter = getFilter();
-  const lv = LEVELS[p.l];
+  const lv = lvInfo(p.l);
   const rows = R.rows.map((x, i) => ({ ...x, i })).filter((x) => filter === 'all' || !x.r.ok);
   const data = {
     title: `${lv.emoji} ${lv.label} 퀴즈 결과`,
-    subtitle: `${SCRIPT_LABEL[p.sc]} · ${R.total}문제 · ${msg}`,
+    subtitle: `${scLabel(p.sc, p.fn)} · ${R.total}문제 · ${msg}`,
     score: R.score, total: R.total, percent: pct,
     cats: cats.map((c) => ({ label: c.label, ok: c.ok, total: c.total })),
     filterLabel: filter === 'all' ? '전체' : '틀린 문제만',
@@ -1120,7 +1207,7 @@ function renderSettings() {
   $('#instSw').addEventListener('change', (e) => store.setting('instant', e.target.checked));
   $('#installGuide').addEventListener('click', showInstallGuide);
   $('#resetBtn').addEventListener('click', () => {
-    if (confirm('외운 글자, 퀴즈 기록, 통계가 모두 지워져요. 계속할까요?')) { store.reset(); toast('초기화했어요'); renderSettings(); }
+    if (confirm('외운 글자, 퀴즈 기록, 통계가 모두 지워져요. (단어장은 그대로 남아요) 계속할까요?')) { store.reset(); toast('초기화했어요'); renderSettings(); }
   });
 }
 
@@ -1147,7 +1234,7 @@ function router() {
   $$('.modal-wrap').forEach((m) => m.remove());
 
   const tab = parts[0] || 'home';
-  const focus = parts[0] === 'quiz' && parts[1] === 'play';
+  const focus = (parts[0] === 'quiz' && parts[1] === 'play') || (parts[0] === 'vocab' && parts[1] === 'cards');
   document.body.classList.toggle('focus-mode', focus);
   $$('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (tab === 'char' ? 'chart' : tab === 'result' || tab === 'r' ? 'quiz' : tab)));
 
@@ -1156,7 +1243,16 @@ function router() {
     case 'chart': renderChart(parts[1] === 'kata' ? 'kata' : 'hira'); break;
     case 'char': renderChar(parts[1]); break;
     case 'write': renderWrite(parts[1]); break;
-    case 'quiz': if (parts[1] === 'play') renderPlay(); else renderQuizSetup(); break;
+    case 'quiz':
+      if (parts[1] === 'play') renderPlay();
+      else if (parts[1] === 'vocab') renderQuizSetup({ source: 'vocab', folder: parts[2] });
+      else renderQuizSetup();
+      break;
+    case 'vocab':
+      if (parts[1] === 'f' && parts[2]) renderVocabFolder(parts[2]);
+      else if (parts[1] === 'cards' && parts[2]) renderFlashcards(parts[2]);
+      else renderVocabRoot();
+      break;
     case 'result': renderResult(store.get('lastResult')); break;
     case 'r': renderResult(decodeState(parts[1] || ''), { shared: true }); break;
     case 'settings': renderSettings(); break;
@@ -1166,6 +1262,7 @@ function router() {
 }
 
 // ---------- 시작 ----------
+setupVocab({ view, $, $$, esc, toast, modal, speakBtn, onCleanup, markSmall, store });
 if (store.setting('sfx') === undefined) store.setting('sfx', true);
 initTTS();
 window.addEventListener('hashchange', router);
@@ -1184,4 +1281,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 // 디버그/테스트용
-window.__kana = { generateQuiz, wordNotes };
+window.__kana = { generateQuiz, generateAny, wordNotes, vocab };

@@ -9,6 +9,7 @@ const DEFAULTS = {
   stats: {},        // { 'あ': { ok: 3, ng: 1 } }
   history: [],      // [{ date, level, score, total, script }]
   lastResult: null, // 마지막 퀴즈 결과 (새로고침 대비)
+  vocab: { folders: {}, words: {} }, // 단어장
 };
 
 let state = load();
@@ -60,5 +61,6 @@ export const store = {
     save();
   },
   flush: save,
-  reset() { state = structuredCloneSafe(DEFAULTS); save(); },
+  // 학습 기록만 지우고 단어장은 남겨요
+  reset() { const keep = state.vocab; state = structuredCloneSafe(DEFAULTS); if (keep) state.vocab = keep; save(); },
 };
