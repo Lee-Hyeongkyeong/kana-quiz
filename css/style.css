@@ -689,3 +689,12 @@ code { background: var(--surface-2); border: 1px solid var(--line); border-radiu
 .fc-stage.end { height: auto; }
 .fc-stage.end .fc-done { position: static; padding: 10px 0 20px; }
 .fc-hint[hidden] { display: none; }
+/* 플래시카드 힌트 (한자) */
+.fc-kanji { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 30px; font-weight: 600; color: var(--ink-2); padding: 6px 16px 8px; border-radius: 14px; background: var(--warn-soft); animation: fcPop .25s ease; }
+.fc-kanji[hidden] { display: none; }
+.fc-kanji small { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .04em; }
+@keyframes fcPop { from { opacity: 0; transform: translateY(6px); } }
+.fc-btn.hint { width: 56px; height: 56px; align-self: center; color: #B07A00; font-size: 22px; }
+.fc-btn.hint.on { background: var(--warn-soft); border-color: #F0C24B; }
+.fc-btn.hint:disabled { opacity: .4; }
+.fc-btn.hint:disabled span { font-size: 9.5px; }

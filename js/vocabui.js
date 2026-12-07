@@ -313,10 +313,10 @@ export function renderFlashcards(id) {
   </div>
   <div class="fc-bar"><i id="fcBar"></i></div>
   <section class="fc-stage" id="fcStage"></section>
-  <p class="fc-hint">카드를 눌러 뒤집기 · <b class="ng">← 모름</b> 스와이프 <b class="ok">외움 →</b></p>
+  <p class="fc-hint">탭 = 뒤집기 · 💡 = 한자 · <b class="ng">← 모름</b> / <b class="ok">외움 →</b></p>
   <footer class="fc-actions" id="fcActions">
     <button class="fc-btn ng" id="fcNo" aria-label="모름">✕<span>모름</span></button>
-    <button class="fc-btn flip" id="fcFlip" aria-label="뒤집기">↻<span>뒤집기</span></button>
+    <button class="fc-btn hint" id="fcHint" aria-label="힌트: 한자 보기">💡<span>힌트</span></button>
     <button class="fc-btn ok" id="fcYes" aria-label="외움">○<span>외움</span></button>
   </footer>`;
 
@@ -330,12 +330,13 @@ export function renderFlashcards(id) {
     <div class="fc-card" id="fcCard">
       <div class="fc-inner">
         <div class="fc-face front">
-          <span class="fc-word ${[...w.word].length > 5 ? 'long' : ''}" lang="ja">${C.markSmall(C.esc(w.word))}</span>
+          <span class="fc-word ${[...w.kana].length > 5 ? 'long' : ''}" lang="ja">${C.markSmall(C.esc(w.kana))}</span>
+          ${w.kana !== w.word ? `<span class="fc-kanji" lang="ja" id="fcKanji" hidden><small>한자</small>${C.esc(w.word)}</span>` : ''}
           <span class="fc-tap">탭해서 뒤집기</span>
         </div>
         <div class="fc-face back">
-          <span class="fc-word sm" lang="ja">${C.esc(w.word)}</span>
-          ${w.kana !== w.word ? `<span class="fc-kana" lang="ja">${C.markSmall(C.esc(w.kana))}</span>` : ''}
+          <span class="fc-kana" lang="ja">${C.markSmall(C.esc(w.kana))}</span>
+          ${w.kana !== w.word ? `<span class="fc-word sm" lang="ja">${C.esc(w.word)}</span>` : ''}
           <span class="fc-read">${C.esc(w.romaji)} · ${C.esc(kanaToHangul(w.kana))}</span>
           <span class="fc-mean">${C.esc(w.meaning)}</span>
           ${w.example ? `<span class="fc-ex"><span lang="ja">${C.esc(w.example)}</span>${w.exampleMeaning ? `<small>${C.esc(w.exampleMeaning)}</small>` : ''}</span>` : ''}
@@ -360,8 +361,12 @@ export function renderFlashcards(id) {
     C.$('#fcActions').hidden = false;
     C.$('#fcProg').textContent = `${i + 1} / ${deck.length}`;
     const nextW = deck[i + 1];
-    stage.innerHTML = `${nextW ? `<div class="fc-card behind"><div class="fc-inner"><div class="fc-face front"><span class="fc-word" lang="ja">${C.esc(nextW.word)}</span></div></div></div>` : ''}${cardHtml(deck[i])}`;
+    stage.innerHTML = `${nextW ? `<div class="fc-card behind"><div class="fc-inner"><div class="fc-face front"><span class="fc-word" lang="ja">${C.esc(nextW.kana)}</span></div></div></div>` : ''}${cardHtml(deck[i])}`;
     flipped = false;
+    const hasKanji = deck[i].kana !== deck[i].word;
+    const hb = C.$('#fcHint');
+    hb.disabled = !hasKanji; hb.classList.remove('on');
+    hb.querySelector('span').textContent = hasKanji ? '힌트' : '한자 없음';
     bindCard(C.$('#fcCard'));
   };
 
@@ -377,7 +382,7 @@ export function renderFlashcards(id) {
         <div class="fcd-ico">${unknown.length ? '💪' : '🎉'}</div>
         <h2>한 바퀴 끝!</h2>
         <div class="fcd-score"><span class="ok">○ 외움 <b>${known.length}</b></span><span class="ng">✕ 모름 <b>${unknown.length}</b></span></div>
-        ${unknown.length ? `<div class="fcd-list">${unknown.map((w) => `<span lang="ja">${C.esc(w.word)}<small>${C.esc(w.meaning)}</small></span>`).join('')}</div>` : ''}
+        ${unknown.length ? `<div class="fcd-list">${unknown.map((w) => `<span lang="ja">${C.esc(w.kana)}<small>${w.kana !== w.word ? `${C.esc(w.word)} · ` : ''}${C.esc(w.meaning)}</small></span>`).join('')}</div>` : ''}
         <div class="fcd-btns">
           ${unknown.length ? '<button class="btn primary" id="fcAgainNg">모르는 단어만 다시</button>' : ''}
           <button class="btn ghost" id="fcAgain">처음부터 다시</button>
@@ -392,6 +397,15 @@ export function renderFlashcards(id) {
     const card = C.$('#fcCard'); if (!card) return;
     flipped = !flipped; card.classList.toggle('flipped', flipped);
     if (flipped) speak(deck[i].kana);
+  };
+  // 힌트: 앞면 아래에 숨겨둔 한자를 보여주기/숨기기
+  const hint = () => {
+    const k = C.$('#fcKanji'); if (!k) return;
+    if (flipped) flip();
+    k.hidden = !k.hidden;
+    const hb = C.$('#fcHint');
+    hb.classList.toggle('on', !k.hidden);
+    hb.querySelector('span').textContent = k.hidden ? '힌트' : '숨김';
   };
   const decide = (status, dir) => {
     const card = C.$('#fcCard'); if (!card || card.dataset.leaving) return;
@@ -446,11 +460,12 @@ export function renderFlashcards(id) {
 
   C.$('#fcNo').addEventListener('click', () => decide('unknown', -1));
   C.$('#fcYes').addEventListener('click', () => decide('known', 1));
-  C.$('#fcFlip').addEventListener('click', flip);
+  C.$('#fcHint').addEventListener('click', hint);
   C.$('#fcUndo').addEventListener('click', undo);
   const onKey = (e) => {
     if (e.key === 'ArrowLeft') decide('unknown', -1);
     else if (e.key === 'ArrowRight') decide('known', 1);
+    else if (e.key === 'h' || e.key === 'H') hint();
     else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); flip(); }
   };
   document.addEventListener('keydown', onKey);
