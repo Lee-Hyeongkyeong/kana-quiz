@@ -10,6 +10,8 @@ import {
   hiraToKata, kataToHira, kanaToRomaji, kanaToHangul, normReading, looseReading,
   romajiAnswerToKana, normKanaStrict,
 } from './romaji.js';
+import { hasStrokes, strokeCount } from './writing.js';
+import { STROKES } from './strokes.js';
 
 export const LEVELS = {
   beginner: { label: '초수', emoji: '🌱', desc: '일본어를 처음 시작해요. 기본 46자 위주', detail: '청음 46자 · 글자↔발음 · 간단한 단어 · 인사말' },
@@ -441,7 +443,7 @@ T.word2reading = (ctx) => {
   const { options, answerIndex } = mcOptions(rng, { label: r }, ws.map((v) => ({ label: kanaToRomaji(v), src: v })));
   return {
     cat: 'mc', type: 'word2reading', typeLabel: '단어 읽는 법 고르기',
-    prompt: `이 단어는 어떻게 읽을까요? (뜻: ${x.m})`, display: x.w, options, answerIndex,
+    prompt: '이 단어는 어떻게 읽을까요?', display: x.w, options, answerIndex,
     answerText: r, chars: charsOf(x.w), speakAfter: x.w,
     explain: (u) => {
       let h = `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}`;
@@ -576,7 +578,7 @@ T.sa_char2sound = (ctx) => {
   return {
     cat: 'sa', type: 'sa_char2sound', typeLabel: '글자 발음 쓰기',
     prompt: '이 글자의 발음을 로마자 또는 한글로 쓰세요', display: disp,
-    input: { mode: 'text', placeholder: '예) ka 또는 카' },
+    input: { mode: 'text', placeholder: '로마자 또는 한글로 입력하세요' },
     check: (a) => checkCharSound(e, disp, a), answerText: `${e.r} / ${e.ko}`, chars: [disp], speakAfter: disp,
     hint: `${e.r.length}글자 로마자예요. 첫 글자는 '${e.r[0]}'`,
     explain: () => `<p>${charLine(e, disp)}</p>${tipOf(e, disp)}`,
@@ -613,8 +615,8 @@ T.sa_word2romaji = (ctx) => {
   if (!x) return null;
   return {
     cat: 'sa', type: 'sa_word2romaji', typeLabel: '단어 읽기 쓰기',
-    prompt: `이 단어를 로마자로 읽어 쓰세요 (뜻: ${x.m})`, display: x.w,
-    input: { mode: 'text', placeholder: '예) neko' },
+    prompt: '이 단어를 로마자로 읽어 쓰세요', display: x.w,
+    input: { mode: 'text', placeholder: '로마자로 입력하세요' },
     check: (a) => checkReading(a, x.w, level), answerText: kanaToRomaji(x.w), chars: charsOf(x.w), speakAfter: x.w,
     hint: romajiHint(kanaToRomaji(x.w)),
     explain: () => `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}`,
@@ -627,7 +629,7 @@ T.sa_listen2word = (ctx) => {
   const kata = isKataWord(x.w);
   return {
     cat: 'sa', type: 'sa_listen2word', typeLabel: '단어 받아쓰기',
-    prompt: `🔊 들리는 단어를 ${kata ? '가타카나' : '히라가나'}로 쓰세요 (뜻: ${x.m})`, audio: x.w, autoPlay: true,
+    prompt: `🔊 들리는 단어를 ${kata ? '가타카나' : '히라가나'}로 쓰세요`, audio: x.w, autoPlay: true,
     input: { mode: 'kana', kata, placeholder: '로마자로 입력하면 가나로 바뀌어요' },
     check: (a) => checkKana(a, x.w), answerText: x.w, chars: charsOf(x.w), hint: hintOf(x.w),
     explain: () => `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}`,
@@ -641,7 +643,7 @@ T.sa_romaji2word = (ctx) => {
   const r = kanaToRomaji(x.w);
   return {
     cat: 'sa', type: 'sa_romaji2word', typeLabel: '로마자 보고 가나로 쓰기',
-    prompt: `'${r}' (${x.m}) → ${kata ? '가타카나' : '히라가나'}로 쓰세요`, display: null,
+    prompt: `'${r}' → ${kata ? '가타카나' : '히라가나'}로 쓰세요`, display: null,
     input: { mode: 'kana', kata, placeholder: '로마자로 입력하면 가나로 바뀌어요' },
     check: (a) => checkKana(a, x.w), answerText: x.w, chars: charsOf(x.w), hint: hintOf(x.w), speakAfter: x.w,
     explain: () => `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}`,
@@ -691,8 +693,8 @@ T.es_phraseRead = (ctx) => {
   const info = sentenceInfo(p.s);
   return {
     cat: 'es', type: 'es_phraseRead', typeLabel: '인사말 읽기',
-    prompt: `다음 표현을 로마자로 읽어 쓰세요 (뜻: ${p.m})`, display: info.orth,
-    input: { mode: 'text', placeholder: '예) arigatou', long: true },
+    prompt: '다음 표현을 로마자로 읽어 쓰세요', display: info.orth,
+    input: { mode: 'text', placeholder: '로마자로 입력하세요 (띄어쓰기는 자유)', long: true },
     check: (a) => checkReading(a, info.phon, level, info.orth), answerText: info.romaji, chars: charsOf(info.orth), speakAfter: info.orth,
     hint: romajiHint(info.romaji),
     explain: () => `<p>${readingLine(info.phon, p.m).replace(ja(info.phon), ja(info.orth))}</p>${p.s.includes('{') ? '<p class="tip">💡 こんにちは의 마지막 は는 원래 조사라서 wa로 읽어요.</p>' : ''}${notesHtml(info.orth)}`,
@@ -707,7 +709,7 @@ T.es_phraseWrite = (ctx) => {
   const info = sentenceInfo(p.s);
   return {
     cat: 'es', type: 'es_phraseWrite', typeLabel: '인사말 히라가나로 쓰기',
-    prompt: `'${info.romaji}' (${p.m}) → 히라가나로 쓰세요`, display: null,
+    prompt: `'${info.romaji}' → 히라가나로 쓰세요`, display: null,
     input: { mode: 'kana', kata: false, placeholder: '로마자로 입력하면 히라가나로 바뀌어요', long: true },
     check: (a) => checkKana(a, info.orth, { phonetic: info.phon, allowPhonetic: true }), answerText: info.orth, chars: charsOf(info.orth),
     hint: hintOf(info.orth), speakAfter: info.orth,
@@ -744,7 +746,7 @@ T.es_kataDictation = (ctx) => {
   used.add(x.w);
   return {
     cat: 'es', type: 'es_kataDictation', typeLabel: '외래어 받아쓰기',
-    prompt: `🔊 외래어를 듣고 가타카나로 쓰세요 (뜻: ${x.m})`, audio: x.w, autoPlay: true,
+    prompt: '🔊 외래어를 듣고 가타카나로 쓰세요', audio: x.w, autoPlay: true,
     input: { mode: 'kana', kata: true, placeholder: '로마자 입력 → 가타카나 (- 는 ー)', long: true },
     check: (a) => checkKana(a, x.w), answerText: x.w, chars: charsOf(x.w), hint: hintOf(x.w),
     explain: () => `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}`,
@@ -765,7 +767,7 @@ T.es_sentenceRead = (ctx) => {
   const info = sentenceInfo(p.s);
   return {
     cat: 'es', type: 'es_sentenceRead', typeLabel: '문장 읽기',
-    prompt: `다음 문장을 로마자로 읽어 쓰세요 (뜻: ${p.m})`, displayHtml: `<span lang="ja" class="sentence">${esc(info.orth)}</span>`,
+    prompt: '다음 문장을 로마자로 읽어 쓰세요', displayHtml: `<span lang="ja" class="sentence">${esc(info.orth)}</span>`,
     input: { mode: 'text', placeholder: '띄어쓰기는 자유롭게', long: true },
     check: (a) => checkReading(a, info.phon, level, info.orth), answerText: info.romaji.toLowerCase(), chars: charsOf(info.orth), speakAfter: info.orth,
     hint: romajiHint(info.romaji.toLowerCase()),
@@ -781,11 +783,11 @@ T.es_dictation = (ctx) => {
   const info = sentenceInfo(p.s);
   return {
     cat: 'es', type: 'es_dictation', typeLabel: '문장 받아쓰기',
-    prompt: `🔊 문장을 듣고 가나로 받아쓰세요 (뜻: ${p.m})`, audio: info.orth, autoPlay: true,
+    prompt: '🔊 문장을 듣고 가나로 받아쓰세요', audio: info.orth, autoPlay: true,
     input: { mode: 'kana', kata: false, placeholder: '대문자로 치면 가타카나, 띄어쓰기·마침표는 채점 안 해요', long: true, mixed: true },
     check: (a) => checkKana(a, info.orth, { phonetic: info.phon, allowPhonetic: level !== 'advanced' }), answerText: info.orth, chars: charsOf(info.orth),
     hint: hintOf(info.orth),
-    explain: () => `<p>${ja(info.orth)}<br><span class="rd">${esc(info.romaji)}</span></p>${p.s.includes('{') ? '<p class="tip">💡 wa/e/o로 들려도 조사는 は/へ/を로 써요.</p>' : ''}${/[ァ-ヺ]/.test(info.orth) ? '<p class="tip">💡 외래어는 가타카나로 써요.</p>' : ''}`,
+    explain: () => `<p>${ja(info.orth)}<br><span class="rd">${esc(info.romaji)}</span><br>${esc(p.m)}</p>${p.s.includes('{') ? '<p class="tip">💡 wa/e/o로 들려도 조사는 は/へ/を로 써요.</p>' : ''}${/[ァ-ヺ]/.test(info.orth) ? '<p class="tip">💡 외래어는 가타카나로 써요.</p>' : ''}`,
   };
 };
 
@@ -798,27 +800,87 @@ T.es_sentenceWrite = (ctx) => {
   const hasK = /[ァ-ヺ]/.test(info.orth);
   return {
     cat: 'es', type: 'es_sentenceWrite', typeLabel: '로마자 문장을 가나로 쓰기',
-    prompt: `다음 문장을 가나로 쓰세요 (뜻: ${p.m})${hasK ? ' · 대문자 = 가타카나' : ''}`, displayHtml: `<span class="rd sentence">${esc(info.romaji)}</span>`,
+    prompt: `다음 문장을 가나로 쓰세요${hasK ? ' · 대문자 = 가타카나' : ''}`, displayHtml: `<span class="rd sentence">${esc(info.romaji)}</span>`,
     input: { mode: 'kana', kata: false, placeholder: '대문자로 치면 가타카나가 돼요', long: true, mixed: true },
     check: (a) => checkKana(a, info.orth, { phonetic: info.phon, allowPhonetic: false }), answerText: info.orth, chars: charsOf(info.orth),
     hint: hintOf(info.orth), speakAfter: info.orth,
-    explain: () => `<p>${ja(info.orth)}<br><span class="rd">${esc(info.romaji)}</span></p>${p.s.includes('{') ? '<p class="tip">💡 소리는 wa/e/o 이지만 조사는 は/へ/を로 써요. 로마자 입력에서는 ha / he / wo 로 치면 돼요.</p>' : ''}`,
+    explain: () => `<p>${ja(info.orth)}<br><span class="rd">${esc(info.romaji)}</span><br>${esc(p.m)}</p>${p.s.includes('{') ? '<p class="tip">💡 소리는 wa/e/o 이지만 조사는 は/へ/を로 써요. 로마자 입력에서는 ha / he / wo 로 치면 돼요.</p>' : ''}`,
+  };
+};
+
+// ---- 손글씨로 답하기 ----
+// 답은 문자열 'hw:점수:획수:경로' 로 저장해요 (경로 = 획마다 'x,y x,y …' 을 ';' 로 이음, 좌표는 0~109)
+export const HW_PASS = 55;
+export function parseHw(a) {
+  if (typeof a !== 'string' || !a.startsWith('hw:')) return null;
+  const [, sc, got, path = ''] = a.split(':');
+  const strokes = path ? path.split(';').map((st) => st.split(' ').map((p) => p.split(',').map(Number))) : [];
+  return { score: +sc || 0, got: +got || 0, strokes };
+}
+// 획순 그림 (HTML 문자열, 획 시작점에 번호)
+export function modelSvg(ch) {
+  const paths = STROKES[ch] || [];
+  const nums = paths.map((d, i) => {
+    const m = d.match(/^[Mm]\s*([\d.]+)[ ,]+([\d.]+)/);
+    return m ? `<circle cx="${m[1]}" cy="${m[2]}" r="5.2"/><text x="${m[1]}" y="${+m[2] + 0.2}" text-anchor="middle" dominant-baseline="central">${i + 1}</text>` : '';
+  }).join('');
+  return `<svg class="hw-svg hw-model" viewBox="0 0 109 109" aria-label="${esc(ch)} 획순"><path d="M54.5 0V109M0 54.5H109" class="hw-grid"/>${paths.map((d) => `<path d="${d}" class="hw-ink"/>`).join('')}<g class="hw-num">${nums}</g></svg>`;
+}
+export function drawingSvg(a, cls = '') {
+  const h = parseHw(a);
+  if (!h || !h.strokes.length) return '<span class="hw-empty">(안 씀)</span>';
+  const d = h.strokes.map((st) => `M${st.map((p) => p.join(' ')).join('L')}`).join('');
+  return `<svg class="hw-svg ${cls}" viewBox="0 0 109 109" aria-label="내가 쓴 글자"><path d="M54.5 0V109M0 54.5H109" class="hw-grid"/><path d="${d}" class="hw-ink"/></svg>`;
+}
+T.es_handwrite = (ctx) => {
+  const { rng, script, level, used } = ctx;
+  const pool = charPool(level).filter((e) => (script === 'hira' ? e.h : true));
+  const cands = pool.filter((x) => !used.has(`hw:${x.r}`)).filter((x) => {
+    const d = script === 'kata' ? x.k : x.h || x.k;
+    return d && [...d].length === 1;
+  });
+  const e = rng.pick(cands);
+  if (!e) return null;
+  used.add(`hw:${e.r}`);
+  let disp = pickScript(rng, script, e);
+  if (!disp || [...disp].length !== 1 || !hasStrokes(disp)) disp = [e.h, e.k].find((c) => c && [...c].length === 1 && hasStrokes(c));
+  if (!disp) return null;
+  const kata = disp === e.k;
+  const n = strokeCount(disp);
+  return {
+    cat: 'es', type: 'es_handwrite', typeLabel: '듣고 손글씨로 쓰기',
+    prompt: `🔊 들리는 글자를 ${kata ? '가타카나' : '히라가나'}로 직접 써 보세요`, audio: disp, autoPlay: true,
+    displayHtml: `<span class="rd big-rd">${esc(e.r)} <small>[${esc(e.ko)}]</small></span>`,
+    input: { mode: 'draw', char: disp },
+    check: (a) => {
+      const h = parseHw(a);
+      if (!h || !h.strokes.length) return { ok: false };
+      const ok = h.score >= HW_PASS;
+      let note = `모양 점수 ${h.score}점 (${HW_PASS}점 이상이면 정답)`;
+      if (h.got !== n) note += ` · 획수: ${h.got}획 썼어요, 정답은 ${n}획`;
+      return { ok, note };
+    },
+    answerText: disp, chars: [disp], hint: `${n}획짜리 글자예요`,
+    explain: (a) => `<div class="hw-compare"><figure>${drawingSvg(a)}<figcaption>내가 쓴 글자</figcaption></figure><figure>${modelSvg(disp)}<figcaption>획순 (${n}획)</figcaption></figure></div><p>${charLine(e, disp)}</p>${tipOf(e, disp)}<p class="tip">✍️ 쓰기 탭에서 <b>${ja(disp)}</b>를 획순 가이드와 함께 연습할 수 있어요.</p>`,
   };
 };
 
 // ---------- 레벨별 출제 계획 ----------
-function plan(level, script) {
+// 문제 구성이 바뀌면 GEN 을 올려요. 예전 결과·공유 링크는 저장된 gen 으로 똑같이 다시 만들어요.
+export const GEN = 2;
+function plan(level, script, gen = GEN) {
   const both = script === 'both';
+  const hw = gen >= 2; // v1.4부터 손글씨 문제
   const P = {
     beginner: {
       mc: ['char2sound', 'sound2char', 'listen2char', 'word2reading', 'listen2word', ...(both ? ['hira2kata', 'hira2kata'] : [])],
       sa: ['sa_char2sound', 'sa_romaji2char', 'sa_listen2char', 'sa_word2romaji', 'sa_char2sound'],
-      es: script === 'kata' ? ['es_rowWrite', 'es_kataDictation'] : ['es_phraseRead', 'es_phraseWrite', 'es_rowWrite'],
+      es: script === 'kata' ? ['es_rowWrite', 'es_kataDictation', ...(hw ? ['es_handwrite', 'es_handwrite'] : [])] : ['es_phraseRead', 'es_phraseWrite', 'es_rowWrite', ...(hw ? ['es_handwrite', 'es_handwrite'] : [])],
     },
     intermediate: {
       mc: ['char2sound', 'listen2char', 'word2reading', 'listen2word', 'wordMeaning', 'spelling', 'particle', ...(both ? ['hira2kata'] : [])],
       sa: ['sa_word2romaji', 'sa_listen2word', 'sa_romaji2word', ...(script !== 'hira' ? ['sa_loanword'] : []), ...(both ? ['sa_convert'] : []), 'sa_char2sound'],
-      es: ['es_sentenceRead', 'es_dictation', 'es_sentenceWrite'],
+      es: ['es_sentenceRead', 'es_dictation', 'es_sentenceWrite', ...(hw ? ['es_handwrite'] : [])],
     },
     advanced: {
       mc: ['confusable', 'spelling', 'minimal', 'particle', 'wordMeaning', 'word2reading', 'listen2word'],
@@ -841,7 +903,7 @@ export function generateQuiz(config) {
   const rng = makeRng(seed);
   const used = new Set();
   const ctx = { rng, level, script, used };
-  const p = plan(level, script);
+  const p = plan(level, script, config.gen ?? GEN);
   const counts = splitCounts(count);
   const out = [];
   ['mc', 'sa', 'es'].forEach((cat) => {
@@ -876,6 +938,8 @@ export function userAnswerText(q, answer) {
   if (answer === null || answer === undefined || answer === '') return '(무응답)';
   if (q.cat === 'mc') { const o = q.options[answer]; return o ? o.label : '(무응답)'; }
   const a = String(answer);
+  const hw = parseHw(a);
+  if (hw) return hw.strokes.length ? `✍️ 손글씨 (모양 점수 ${hw.score}점)` : '(무응답)';
   // 작은 글자는 눈으로 구별하기 어려워서 표시해 줘요
   if (hasSmallKana(a) && !hasSmallKana(q.answerText)) return `${a} [작은 글자 ${[...new Set([...a].filter((c) => SMALL_KANA.includes(c)))].join(' ')}]`;
   return a;

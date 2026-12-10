@@ -698,3 +698,44 @@ code { background: var(--surface-2); border: 1px solid var(--line); border-radiu
 .fc-btn.hint.on { background: var(--warn-soft); border-color: #F0C24B; }
 .fc-btn.hint:disabled { opacity: .4; }
 .fc-btn.hint:disabled span { font-size: 9.5px; }
+
+/* =========================================================
+   v1.4 — 글자 고르기 · 손글씨 문제 · 글꼴 설명
+   ========================================================= */
+.pad-keys.bank { grid-template-columns: repeat(6, 1fr); margin-top: 6px; }
+.pad-keys button, .tool-key, .hw-tools .btn { touch-action: manipulation; }
+.pad-tools2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pad-tools2 .tool-key { height: 44px; flex-direction: row; gap: 6px; }
+.pad-tools2 .tool-key small { font-size: 13px; }
+
+.hw-box { margin-top: 6px; }
+.hw-pad { position: relative; width: 100%; max-width: 320px; margin: 0 auto; aspect-ratio: 1; background: var(--surface-2); border: 2px solid var(--line); border-radius: 16px; overflow: hidden; touch-action: none; }
+.hw-pad.locked { pointer-events: none; }
+.hw-pad.correct { border-color: var(--ok); }
+.hw-pad.wrong { border-color: var(--ng); }
+.hw-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 320px; margin: 10px auto 0; }
+.hw-tools .btn { min-height: 42px; font-size: 14px; }
+.hw-status { text-align: center; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.hw-compare { display: flex; gap: 12px; justify-content: center; margin: 4px 0 8px; }
+.hw-compare figure { margin: 0; text-align: center; }
+.hw-compare figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.hw-svg { width: 104px; height: 104px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; display: block; }
+.hw-svg .hw-grid { stroke: var(--line); stroke-width: .6; stroke-dasharray: 2 2; fill: none; }
+.hw-svg .hw-ink { stroke: var(--ink); stroke-width: 4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.hw-model .hw-ink { stroke: var(--ink-2); stroke-width: 3.4; }
+.hw-num circle { fill: var(--accent); }
+.hw-num text { fill: #fff; font-size: 6.5px; font-weight: 800; font-family: var(--font); }
+.hw-empty { color: var(--muted); }
+
+.font-note { display: block; margin: 8px auto 0; font-size: 13px; font-weight: 700; color: var(--primary); padding: 6px 10px; border-radius: 10px; }
+.font-why { padding-left: 18px; margin: 8px 0; }
+.font-why li { margin-bottom: 8px; }
+.font-h3 { font-size: 15px; margin: 14px 0 8px; }
+.font-table { display: flex; flex-direction: column; gap: 8px; }
+.ft-row { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 14px; }
+.ft-font { font-size: 44px; width: 60px; text-align: center; flex-shrink: 0; line-height: 1; }
+.ft-arrow { color: var(--muted); }
+.ft-row .hw-svg { width: 64px; height: 64px; flex-shrink: 0; }
+.ft-txt { font-size: 13px; line-height: 1.45; }
+.ft-txt small { font-size: 11px; font-weight: 800; color: var(--muted); }
+.tip-box { background: var(--primary-soft); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-top: 12px; }
