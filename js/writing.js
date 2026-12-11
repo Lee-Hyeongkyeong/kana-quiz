@@ -194,48 +194,51 @@ export class WritePad {
   }
 
   /** 모범 글자와 비교해 점수 매기기 (0~100) */
-  score() {
-    const paths = STROKES[this.ch];
-    if (!paths || !this.strokes.length) return null;
-    const N = 64, k = N / VB;
-    const raster = (draw, width) => {
-      const cv = document.createElement('canvas'); cv.width = N; cv.height = N;
-      const c = cv.getContext('2d');
-      c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = width; c.strokeStyle = '#000';
-      draw(c);
-      const d = c.getImageData(0, 0, N, N).data;
-      const a = new Uint8Array(N * N);
-      for (let i = 0; i < N * N; i++) a[i] = d[i * 4 + 3] > 40 ? 1 : 0;
-      return a;
-    };
-    const drawT = (w) => raster((c) => {
-      c.scale(k, k);
-      paths.forEach((d) => c.stroke(new Path2D(d)));
-    }, w / k);
-    const drawU = (w) => raster((c) => {
-      this.strokes.forEach((pts) => {
-        c.beginPath(); c.moveTo(pts[0][0] * k, pts[0][1] * k);
-        pts.forEach((p) => c.lineTo(p[0] * k, p[1] * k)); c.stroke();
-      });
-    }, w);
-    const T = drawT(3.5), Td = drawT(12);
-    const U = drawU(3.5), Ud = drawU(12);
-    let u = 0, uin = 0, t = 0, tin = 0;
-    for (let i = 0; i < N * N; i++) {
-      if (U[i]) { u++; if (Td[i]) uin++; }
-      if (T[i]) { t++; if (Ud[i]) tin++; }
-    }
-    const P = u ? uin / u : 0, R = t ? tin / t : 0;
-    const f = P + R ? (2 * P * R) / (P + R) : 0;
-    const expected = paths.length;
-    const got = this.strokes.length;
-    let sc = Math.round(f * 100);
-    if (got !== expected) sc = Math.max(0, sc - Math.min(30, Math.abs(got - expected) * 12));
-    return { score: sc, expected, got, precision: Math.round(P * 100), recall: Math.round(R * 100) };
-  }
+  score() { return scoreStrokes(this.strokes, this.ch); }
 
   destroy() {
     if (this.stopAnim) this.stopAnim();
     if (this.ro) this.ro.disconnect(); else window.removeEventListener('resize', this.resize);
   }
+}
+
+/** 쓴 획(strokes)을 글자 ch 의 모범 글씨와 비교한 점수 (0~100) */
+export function scoreStrokes(strokes, ch) {
+  const paths = STROKES[ch];
+  if (!paths || !strokes.length) return null;
+  const N = 64, k = N / VB;
+  const raster = (draw, width) => {
+    const cv = document.createElement('canvas'); cv.width = N; cv.height = N;
+    const c = cv.getContext('2d');
+    c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = width; c.strokeStyle = '#000';
+    draw(c);
+    const d = c.getImageData(0, 0, N, N).data;
+    const a = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) a[i] = d[i * 4 + 3] > 40 ? 1 : 0;
+    return a;
+  };
+  const drawT = (w) => raster((c) => {
+    c.scale(k, k);
+    paths.forEach((d) => c.stroke(new Path2D(d)));
+  }, w / k);
+  const drawU = (w) => raster((c) => {
+    strokes.forEach((pts) => {
+      c.beginPath(); c.moveTo(pts[0][0] * k, pts[0][1] * k);
+      pts.forEach((p) => c.lineTo(p[0] * k, p[1] * k)); c.stroke();
+    });
+  }, w);
+  const T = drawT(3.5), Td = drawT(12);
+  const U = drawU(3.5), Ud = drawU(12);
+  let u = 0, uin = 0, t = 0, tin = 0;
+  for (let i = 0; i < N * N; i++) {
+    if (U[i]) { u++; if (Td[i]) uin++; }
+    if (T[i]) { t++; if (Ud[i]) tin++; }
+  }
+  const P = u ? uin / u : 0, R = t ? tin / t : 0;
+  const f = P + R ? (2 * P * R) / (P + R) : 0;
+  const expected = paths.length;
+  const got = strokes.length;
+  let sc = Math.round(f * 100);
+  if (got !== expected) sc = Math.max(0, sc - Math.min(30, Math.abs(got - expected) * 12));
+  return { score: sc, expected, got, precision: Math.round(P * 100), recall: Math.round(R * 100) };
 }

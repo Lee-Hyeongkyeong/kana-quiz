@@ -1,5 +1,5 @@
 // 오프라인 지원 서비스 워커 — 파일을 바꿔 배포할 때는 VERSION 숫자를 올려주세요
-const VERSION = 'kana-dojo-v6';
+const VERSION = 'kana-dojo-v7';
 const ASSETS = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/data.js', './js/quiz.js', './js/romaji.js', './js/share.js', './js/storage.js',

@@ -739,3 +739,23 @@ code { background: var(--surface-2); border: 1px solid var(--line); border-radiu
 .ft-txt { font-size: 13px; line-height: 1.45; }
 .ft-txt small { font-size: 11px; font-weight: 800; color: var(--muted); }
 .tip-box { background: var(--primary-soft); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin-top: 12px; }
+
+/* v1.5 — 글자 고르기 전용 입력 · 요음 쓰기 · 안내 버튼 */
+.ans-input.kana-only { caret-color: transparent; cursor: default; }
+.write-notes { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.write-notes:empty { display: none; }
+.char-notes { display: flex; flex-direction: column; align-items: center; margin: -4px 0 10px; }
+.link-btn { color: var(--primary); font-weight: 700; padding: 0; }
+.yoon-tip { font-size: 13.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 10px; padding: 8px 12px; margin: 8px 0 0; text-align: center; }
+.yoon-steps { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 10px; }
+.yoon-steps[hidden] { display: none; }
+.yoon-steps button { padding: 8px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface-2); font-weight: 700; font-size: 14px; color: var(--muted); }
+.yoon-steps button.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.yoon-steps button b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line); color: var(--ink); font-size: 12px; margin-right: 2px; }
+.yoon-steps button.on b { background: var(--primary); color: var(--primary-ink); }
+.ys-plus { color: var(--muted); font-weight: 800; }
+.wi-c .part { opacity: .4; transition: opacity .2s; }
+.wi-c .part.now { opacity: 1; }
+.wi-c .part.sm { font-size: .62em; }
+.row-chips button.yoon small { color: var(--accent); }
+.yoon-done { color: var(--ok); }

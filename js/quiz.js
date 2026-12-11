@@ -662,7 +662,7 @@ T.sa_loanword = (ctx) => {
     prompt: `'${x.m}' → 가타카나로 쓰세요`, displayHtml: `<span class="rd big-rd">${esc(r)}</span>`,
     input: { mode: 'kana', kata: true, placeholder: '로마자로 입력 → 가타카나 (- 는 ー)' },
     check: (a) => checkKana(a, x.w), answerText: x.w, chars: charsOf(x.w), hint: hintOf(x.w), speakAfter: x.w,
-    explain: () => `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}<p class="tip">💡 장음은 로마자 입력에서 <b>-</b>(하이픈)을 치면 ー가 돼요.</p>`,
+    explain: () => `<p>${readingLine(x.w, x.m)}</p>${notesHtml(x.w)}<p class="tip">💡 가타카나의 장음(길게 끄는 소리)은 <b>ー</b>로 써요.</p>`,
   };
 };
 
@@ -800,22 +800,28 @@ T.es_sentenceWrite = (ctx) => {
   const hasK = /[ァ-ヺ]/.test(info.orth);
   return {
     cat: 'es', type: 'es_sentenceWrite', typeLabel: '로마자 문장을 가나로 쓰기',
-    prompt: `다음 문장을 가나로 쓰세요${hasK ? ' · 대문자 = 가타카나' : ''}`, displayHtml: `<span class="rd sentence">${esc(info.romaji)}</span>`,
+    prompt: `다음 문장을 가나로 쓰세요${hasK ? ' (외래어는 가타카나)' : ''}`, displayHtml: `<span class="rd sentence">${esc(info.romaji)}</span>`,
     input: { mode: 'kana', kata: false, placeholder: '대문자로 치면 가타카나가 돼요', long: true, mixed: true },
     check: (a) => checkKana(a, info.orth, { phonetic: info.phon, allowPhonetic: false }), answerText: info.orth, chars: charsOf(info.orth),
     hint: hintOf(info.orth), speakAfter: info.orth,
-    explain: () => `<p>${ja(info.orth)}<br><span class="rd">${esc(info.romaji)}</span><br>${esc(p.m)}</p>${p.s.includes('{') ? '<p class="tip">💡 소리는 wa/e/o 이지만 조사는 は/へ/を로 써요. 로마자 입력에서는 ha / he / wo 로 치면 돼요.</p>' : ''}`,
+    explain: () => `<p>${ja(info.orth)}<br><span class="rd">${esc(info.romaji)}</span><br>${esc(p.m)}</p>${p.s.includes('{') ? '<p class="tip">💡 소리는 wa/e/o 이지만 조사는 は/へ/を로 써요. 글자 고르기에서도 は / へ / を 를 골라요.</p>' : ''}`,
   };
 };
 
 // ---- 손글씨로 답하기 ----
-// 답은 문자열 'hw:점수:획수:경로' 로 저장해요 (경로 = 획마다 'x,y x,y …' 을 ';' 로 이음, 좌표는 0~109)
-export const HW_PASS = 55;
+// 답은 문자열 'hw:점수:획수:가장 비슷한 글자:경로' 로 저장해요
+// (경로 = 획마다 'x,y x,y …' 을 ';' 로 이음, 좌표는 0~109 / v1.4 예전 형식은 '가장 비슷한 글자'가 없어요)
+// v1.5: 55점만 넘으면 다른 글자를 써도 정답이 되던 문제 → 70점 이상 + 획수 일치 + 정답 글자가 가장 비슷할 때만 정답
+export const HW_PASS = 70;
 export function parseHw(a) {
   if (typeof a !== 'string' || !a.startsWith('hw:')) return null;
-  const [, sc, got, path = ''] = a.split(':');
+  const parts = a.split(':');
+  const legacy = parts.length < 5;
+  const [, sc, got] = parts;
+  const best = legacy ? '' : parts[3];
+  const path = (legacy ? parts[3] : parts[4]) || '';
   const strokes = path ? path.split(';').map((st) => st.split(' ').map((p) => p.split(',').map(Number))) : [];
-  return { score: +sc || 0, got: +got || 0, strokes };
+  return { score: +sc || 0, got: +got || 0, best, legacy, strokes };
 }
 // 획순 그림 (HTML 문자열, 획 시작점에 번호)
 export function modelSvg(ch) {
@@ -855,9 +861,16 @@ T.es_handwrite = (ctx) => {
     check: (a) => {
       const h = parseHw(a);
       if (!h || !h.strokes.length) return { ok: false };
-      const ok = h.score >= HW_PASS;
-      let note = `모양 점수 ${h.score}점 (${HW_PASS}점 이상이면 정답)`;
-      if (h.got !== n) note += ` · 획수: ${h.got}획 썼어요, 정답은 ${n}획`;
+      if (h.legacy) { // v1.4 에 푼 기록은 그때 기준(55점)으로 채점
+        const ok = h.score >= 55;
+        return { ok, note: `모양 점수 ${h.score}점` };
+      }
+      const why = [];
+      if (h.best && h.best !== disp) why.push(`쓴 모양이 「${h.best}」에 더 가까워요`);
+      if (h.got !== n) why.push(`획수가 달라요 (${h.got}획 → 정답 ${n}획)`);
+      if (h.score < HW_PASS) why.push(`모양 점수가 ${HW_PASS}점보다 낮아요`);
+      const ok = !why.length;
+      const note = `모양 점수 ${h.score}점${ok ? ' · 획수 정확' : ` · ${why.join(' · ')}`}`;
       return { ok, note };
     },
     answerText: disp, chars: [disp], hint: `${n}획짜리 글자예요`,

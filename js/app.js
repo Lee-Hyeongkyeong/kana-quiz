@@ -5,7 +5,7 @@ import { KANA, KANA_BY_CHAR, GROUP_LABEL, CONFUSABLES } from './data.js';
 import { kanaToRomaji, kanaToHangul, romajiToKana, hiraToKata, kataToHira } from './romaji.js';
 import { store } from './storage.js';
 import { initTTS, speak, ttsSupported, hasJapaneseVoice } from './tts.js';
-import { strokeSvg, animateStrokes, hasStrokes, strokeCount, WritePad } from './writing.js';
+import { strokeSvg, animateStrokes, hasStrokes, strokeCount, WritePad, scoreStrokes } from './writing.js';
 import {
   LEVELS, CAT_LABEL, SCRIPT_LABEL, COUNTS, generateQuiz, grade, userAnswerText, splitCounts, wordNotes, makeRng, parseHw, GEN, modelSvg,
 } from './quiz.js';
@@ -113,7 +113,8 @@ const KIND_INFO = {
     <h3>반탁음 (半濁音) — ‘반만 탁한 소리’</h3>
     <p><b>작은 동그라미 ゜</b>(마루)는 <b>は행에만</b> 붙어서 p 소리가 돼요. 5자.</p>
     <div class="kind-ex" lang="ja"><span>は <i>ha</i></span>→<span>ぱ <i>pa</i></span><span>ひ <i>hi</i></span>→<span>ぴ <i>pi</i></span></div>
-    <p class="ex-line">💡 새 글자를 외우는 게 아니라 <b>점·동그라미 규칙</b>만 알면 돼요! (ぢ·づ는 じ·ず와 소리가 같아 거의 안 써요)</p>`,
+    <p class="ex-line">💡 새 글자를 외우는 게 아니라 <b>점·동그라미 규칙</b>만 알면 돼요!</p>
+    <p class="ex-line">❓ ぢ·づ는 じ·ず와 소리가 같아요. <button type="button" class="link-btn" data-info="jizu">차이 자세히 보기 ›</button></p>`,
   yoon: `
     <h3>요음 (拗音) — 두 글자를 합쳐 한 박자</h3>
     <p>い단 글자(<span lang="ja">き し ち に ひ み り ぎ じ び ぴ</span>) 뒤에 <b>작은 ゃ ゅ ょ</b>를 붙여 한 소리로 읽어요.</p>
@@ -157,8 +158,41 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   e.preventDefault(); e.stopPropagation();
   if (b.dataset.info === 'font') showFontInfo(b.dataset.ch);
+  else if (b.dataset.info === 'jizu') showJizuInfo();
   else showKindInfo(b.dataset.info);
 }, true);
+
+// 안내 버튼은 해당하는 글자에서만 보여줘요 (모든 글자에 있으면 '이 글자에 뭔가 있나?' 하고 헷갈려서)
+const FONT_DIFF_SET = new Set('きぎさざりふぶぷそぞ');
+const JIZU_SET = new Set('じぢずづジヂズヅ');
+const hasFontDiff = (c) => [...c].some((x) => FONT_DIFF_SET.has(x));
+const hasJizu = (c) => [...c].some((x) => JIZU_SET.has(x));
+function noteBtns(c) {
+  return `${hasFontDiff(c) ? '<button type="button" class="font-note" data-info="font" data-ch="' + c + '">❓ 위 글자와 획순 모양이 왜 달라 보여요?</button>' : ''}${hasJizu(c) ? '<button type="button" class="font-note" data-info="jizu">❓ じ와 ぢ, ず와 づ는 뭐가 달라요?</button>' : ''}`;
+}
+
+// じ/ぢ, ず/づ
+function showJizuInfo() {
+  modal(`
+    <h2>じ와 ぢ, ず와 づ는 뭐가 달라요?</h2>
+    <p>"지"로 읽는 글자가 <b lang="ja">じ · ぢ</b> 두 개, "즈"로 읽는 글자가 <b lang="ja">ず · づ</b> 두 개 있어요.</p>
+    <table class="kind-table">
+      <tr><th>글자</th><th>만든 방법</th><th>로마자</th></tr>
+      <tr><td lang="ja">じ</td><td lang="ja">し + ゛</td><td>ji</td></tr>
+      <tr><td lang="ja">ぢ</td><td lang="ja">ち + ゛</td><td>ji (입력은 di)</td></tr>
+      <tr><td lang="ja">ず</td><td lang="ja">す + ゛</td><td>zu</td></tr>
+      <tr><td lang="ja">づ</td><td lang="ja">つ + ゛</td><td>zu (입력은 du)</td></tr>
+    </table>
+    <p><b>소리는 똑같아요.</b> 옛날에는 달랐는데 지금 표준 일본어에서는 합쳐졌고 표기만 남았어요.</p>
+    <h3 class="font-h3">언제 어느 걸 쓰나요?</h3>
+    <p><b>기본은 <span lang="ja">じ · ず</span></b>예요. <span lang="ja">じかん</span>(시간), <span lang="ja">みず</span>(물)처럼 거의 다 じ · ず로 써요.</p>
+    <p><b lang="ja">ぢ · づ</b>는 이럴 때만 써요.</p>
+    <ul class="font-why">
+      <li><b>원래 ち · つ였던 글자가 단어가 합쳐지며 탁해질 때</b><br><span lang="ja">はな + ち → はな<b>ぢ</b></span> (코피), <span lang="ja">みか + つき → みか<b>づ</b>き</span> (초승달)</li>
+      <li><b>같은 소리가 이어질 때</b><br><span lang="ja">ち<b>ぢ</b>む</span> (줄어들다), <span lang="ja">つ<b>づ</b>く</span> (계속되다)</li>
+    </ul>
+    <p class="tip-box">💡 처음에는 <b lang="ja">じ · ず</b>를 기본으로 외우고, <span lang="ja">ぢ · づ</span>는 나올 때마다 단어째로 외우면 돼요. 가타카나 <span lang="ja">ヂ · ヅ</span>는 거의 안 써요.</p>`, { cls: 'sheet' });
+}
 
 // 글꼴(인쇄체)과 획순(손글씨) 모양이 다른 이유
 const FONT_DIFF = [
@@ -170,7 +204,8 @@ const FONT_DIFF = [
 ];
 function showFontInfo(ch) {
   const rows = FONT_DIFF.slice();
-  if (ch && hasStrokes(ch) && !rows.some((r) => r[0] === ch)) rows.unshift([ch, '지금 보고 있는 글자', '아래 획순대로 써요']);
+  const own = ch ? [...ch].filter((x) => FONT_DIFF_SET.has(x)) : [];
+  own.reverse().forEach((x) => { const i = rows.findIndex((r) => r[0] === x); const row = i >= 0 ? rows.splice(i, 1)[0] : [x, '탁점이 붙어도 본래 글자와 같아요', '아래 획순대로 써요']; rows.unshift(row); });
   modal(`
     <h2>위 글자와 획순 모양이 달라요?</h2>
     <p><b>오류가 아니에요.</b> 같은 글자를 <b>두 가지 모양</b>으로 보고 있는 거예요.</p>
@@ -417,6 +452,7 @@ function renderChar(ch) {
       </div>
     </div>
   </section>
+  ${noteBtns(ch) ? `<div class="char-notes">${noteBtns(ch)}</div>` : ''}
   <section class="facts">
     ${sc ? `<div class="fact"><small>획수</small><b>${sc}획</b></div>` : ''}
     ${other ? `<a class="fact link" href="#/char/${encodeURIComponent(other)}"><small>${isK ? '히라가나' : '가타카나'}</small><b lang="ja">${other}</b></a>` : ''}
@@ -436,7 +472,7 @@ function renderChar(ch) {
       </li>`).join('')}</ul>` : `<p class="muted">${ch === 'ヲ' ? 'ヲ는 현대 일본어에서 거의 쓰이지 않아요. 조사 を는 히라가나로 써요.' : '이 글자는 쓰이는 단어가 드물어요.'}</p>`}
   </section>
   <section class="char-actions">
-    ${single ? `<a class="btn ghost" href="#/write/${encodeURIComponent(ch)}">✍️ 써보기</a>` : ''}
+    ${[...ch].every((x) => hasStrokes(x)) ? `<a class="btn ghost" href="#/write/${encodeURIComponent(ch)}">✍️ 써보기</a>` : ''}
     <button class="btn ${learned ? 'done' : 'primary'}" id="learnBtn">${learned ? '✓ 외웠어요' : '외웠어요 표시'}</button>
   </section>
   <nav class="prevnext">
@@ -483,14 +519,19 @@ const WRITE_ROWS = [
   ['あ', 'あいうえお'], ['か', 'かきくけこ'], ['さ', 'さしすせそ'], ['た', 'たちつてと'], ['な', 'なにぬねの'],
   ['は', 'はひふへほ'], ['ま', 'まみむめも'], ['や', 'やゆよ'], ['ら', 'らりるれろ'], ['わ', 'わをん'],
   ['が', 'がぎぐげご'], ['ざ', 'ざじずぜぞ'], ['だ', 'だぢづでど'], ['ば', 'ばびぶべぼ'], ['ぱ', 'ぱぴぷぺぽ'],
+  // 요음: 큰 글자 + 작은 ゃゅょ 를 차례로 써요
+  ...['き', 'し', 'ち', 'に', 'ひ', 'み', 'り', 'ぎ', 'じ', 'び', 'ぴ'].map((c) => [`${c}ゃ`, `${c}ゃ ${c}ゅ ${c}ょ`, 'yoon']),
 ];
+const rowChars = (str) => (str.includes(' ') ? str.split(' ') : [...str]);
+const canWrite = (c) => !!c && [...c].every((x) => hasStrokes(x));
 function renderWrite(ch) {
-  let cur = ch && hasStrokes(ch) ? ch : (store.setting('lastWrite') || 'あ');
+  let cur = canWrite(ch) ? ch : (store.setting('lastWrite') || 'あ');
+  let step = 0; // 요음: 0 = 큰 글자, 1 = 작은 글자
   const isK = (c) => /[゠-ヿ]/.test(c);
   let script = isK(cur) ? 'kata' : 'hira';
   let pad = null;
   const conv = (s) => (script === 'kata' ? hiraToKata(s) : s);
-  const rowOf = (c) => WRITE_ROWS.findIndex((r) => conv(r[1]).includes(c));
+  const rowOf = (c) => WRITE_ROWS.findIndex((r) => rowChars(conv(r[1])).includes(c));
 
   view.innerHTML = `
   <header class="page-head"><h1>쓰기 연습</h1>
@@ -500,11 +541,11 @@ function renderWrite(ch) {
   <div class="char-chips" id="charChips"></div>
   <section class="write-stage">
     <div class="write-info"><span class="wi-c" lang="ja" id="wiC"></span><span class="wi-r" id="wiR"></span><span class="wi-n" id="wiN"></span>
-      <button type="button" class="info-btn" data-info="font" aria-label="위 글자와 획순 모양이 다른 이유">?</button>
       <button class="speak-btn round" id="wiSpeak" aria-label="발음 듣기">🔊</button></div>
+    <div class="yoon-steps" id="ySteps" hidden></div>
     <div class="pad-host" id="padHost"></div>
     <div class="write-status" id="wStatus">회색 글자를 따라 써 보세요. 숫자는 획 순서예요.</div>
-    <button type="button" class="font-note" data-info="font">❓ 위 글자와 획순 모양이 왜 달라 보여요?</button>
+    <div class="write-notes" id="wNotes"></div>
     <div class="write-tools">
       <button class="tool" id="wPlay">▶<span>획순</span></button>
       <button class="tool" id="wGuide">👁<span>가이드</span></button>
@@ -524,29 +565,50 @@ function renderWrite(ch) {
   };
   const drawChips = () => {
     const ri = Math.max(0, rowOf(cur));
-    $('#rowChips').innerHTML = WRITE_ROWS.map((r, i) => `<button class="${i === ri ? 'on' : ''}" data-i="${i}" lang="ja">${conv(r[0])}<small>행</small></button>`).join('');
-    $('#charChips').innerHTML = [...conv(WRITE_ROWS[ri][1])].filter((c) => hasStrokes(c)).map((c) => `<button class="${c === cur ? 'on' : ''}" data-c="${c}" lang="ja">${c}${store.get('learned')[c] ? '<i>✓</i>' : ''}</button>`).join('');
+    $('#rowChips').innerHTML = WRITE_ROWS.map((r, i) => `<button class="${i === ri ? 'on' : ''} ${r[2] ? 'yoon' : ''}" data-i="${i}" lang="ja">${conv(r[0])}<small>${r[2] ? '요음' : '행'}</small></button>`).join('');
+    $('#charChips').innerHTML = rowChars(conv(WRITE_ROWS[ri][1])).filter(canWrite).map((c) => `<button class="${c === cur ? 'on' : ''}" data-c="${c}" lang="ja">${c}${store.get('learned')[c] ? '<i>✓</i>' : ''}</button>`).join('');
     const onChip = $('#rowChips .on'); if (onChip) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
   };
-  const allChars = () => WRITE_ROWS.flatMap((r) => [...conv(r[1])]).filter((c) => hasStrokes(c));
-  const select = (c) => {
-    cur = c; store.setting('lastWrite', c);
-    const e = KANA_BY_CHAR.get(c);
-    $('#wiC').textContent = c; $$('[data-info="font"]').forEach((b) => { b.dataset.ch = c; });
-    $('#wiR').textContent = `${e.r} [${e.ko}]`;
-    $('#wiN').textContent = `${strokeCount(c)}획`;
-    $('#wiSpeak').dataset.speak = c;
+  const allChars = () => WRITE_ROWS.flatMap((r) => rowChars(conv(r[1]))).filter(canWrite);
+  const parts = () => [...cur];
+  const isCombo = () => parts().length > 1;
+  const drawSteps = () => {
+    const ys = $('#ySteps');
+    ys.hidden = !isCombo();
+    if (!isCombo()) return;
+    const [a, b] = parts();
+    ys.innerHTML = `<button class="${step === 0 ? 'on' : ''}" data-st="0"><b>1</b> <span lang="ja">${a}</span> 쓰기</button><span class="ys-plus">+</span><button class="${step === 1 ? 'on' : ''}" data-st="1"><b>2</b> 작은 <span lang="ja">${b}</span> 쓰기</button>`;
+  };
+  const loadPad = () => {
+    const c = parts()[step];
     if (pad) pad.destroy();
     pad = new WritePad($('#padHost'), c, { guide: store.setting('writeGuide') !== false, onChange: (n) => { $('#wStatus').textContent = `${n} / ${strokeCount(c)}획 썼어요`; $('#wStatus').className = 'write-status'; } });
-    $('#wStatus').textContent = '회색 글자를 따라 써 보세요. 숫자는 획 순서예요.';
+    $('#padHost').classList.toggle('small-step', isCombo() && step === 1);
+    $('#wStatus').textContent = isCombo()
+      ? (step === 0 ? `먼저 큰 「${c}」를 써요.` : `이번엔 작은 「${c}」예요. 칸 왼쪽 아래에 작게 써요.`)
+      : '회색 글자를 따라 써 보세요. 숫자는 획 순서예요.';
     $('#wStatus').className = 'write-status';
-    $$('#charChips button').forEach((b) => b.classList.toggle('on', b.dataset.c === c));
+    $$('#wiC .part').forEach((x, i) => x.classList.toggle('now', i === step));
+    drawSteps();
     setTimeout(() => pad && pad.play(1.2), 200);
   };
+  const select = (c) => {
+    cur = c; step = 0; store.setting('lastWrite', c);
+    const e = KANA_BY_CHAR.get(c);
+    $('#wiC').innerHTML = isCombo() ? parts().map((x, i) => `<span class="part ${i ? 'sm' : ''}">${x}</span>`).join('') : c;
+    $('#wiR').textContent = e ? `${e.r} [${e.ko}]` : '';
+    $('#wiN').textContent = parts().map((x) => strokeCount(x)).join('+') + '획';
+    $('#wiSpeak').dataset.speak = c;
+    const tip = isCombo() && e ? (isK(c) ? e.tipK : e.tipH) : '';
+    $('#wNotes').innerHTML = `${tip ? `<p class="yoon-tip">💡 ${esc(tip)}</p>` : ''}${noteBtns(c)}`;
+    $$('#charChips button').forEach((b) => b.classList.toggle('on', b.dataset.c === c));
+    loadPad();
+  };
+  $('#ySteps').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) { step = +b.dataset.st; loadPad(); } });
   $('#wScript').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setScript(b.dataset.s); });
   $('#rowChips').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    const first = [...conv(WRITE_ROWS[+b.dataset.i][1])].find((c) => hasStrokes(c));
+    const first = rowChars(conv(WRITE_ROWS[+b.dataset.i][1])).find(canWrite);
     cur = first; drawChips(); select(first);
   });
   $('#charChips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) select(b.dataset.c); });
@@ -570,6 +632,15 @@ function renderWrite(ch) {
     st.innerHTML = `<b>${stars} ${r.score}점</b> · ${msg}<br><small>${cnt}</small>`;
     st.className = `write-status ${r.score >= 62 ? 'good' : 'bad'}`;
     sfx(r.score >= 62);
+    // 요음: 큰 글자를 잘 쓰면 작은 글자로, 작은 글자까지 쓰면 합쳐서 읽어 보기
+    if (isCombo() && r.score >= 62) {
+      if (step === 0) { st.innerHTML += '<br><small>잠시 후 작은 글자로 넘어가요 ›</small>'; const c0 = cur; setTimeout(() => { if (cur === c0 && step === 0) { step = 1; loadPad(); } }, 1300); }
+      else {
+        const e = KANA_BY_CHAR.get(cur);
+        st.innerHTML += `<br><b class="yoon-done">🎉 <span lang="ja">${cur}</span> 완성! ${e ? `${esc(e.r)} [${esc(e.ko)}]` : ''} — 소리 내어 따라 읽어 보세요</b>`;
+        setTimeout(() => speak(cur), 400);
+      }
+    }
   });
   const move = (d) => { const a = allChars(); const i = a.indexOf(cur); const n = a[(i + d + a.length) % a.length]; cur = n; drawChips(); select(n); };
   $('#wPrev').addEventListener('click', () => move(-1));
@@ -665,10 +736,9 @@ function renderQuizSetup({ source: src0, folder: f0 } = {}) {
       <details class="howto">
         <summary>입력 방법 안내</summary>
         <ul>
-          <li><b>가나 입력칸</b>: 로마자로 치면 자동으로 가나로 바뀌어요. <code>ka</code>→か, <code>kka</code>→っか, <code>nn</code>→ん, <code>-</code>→ー</li>
-          <li><b>대문자</b>로 치면 가타카나가 돼요. <code>KOOHII</code>→コーヒー (또는 ア 버튼)</li>
-          <li>작은 글자: <code>xa</code>→ぁ, <code>xtu</code>→っ, 외래어: <code>thi</code>→ティ, <code>fa</code>→ファ</li>
-          <li>일본어 키보드가 있다면 직접 입력해도 돼요.</li>
+          <li><b>가나로 답하는 문제</b>: 아래에 섞여 나오는 글자를 눌러서 입력해요. 로마자로 치면 자동으로 바뀌는 기능은 없어요. (글자를 알아야 풀 수 있게!)</li>
+          <li>작은 글자(ゃ·っ 등)와 비슷하게 생긴 글자도 섞여 있으니 모양을 잘 보고 골라요. <b>⌫</b>로 한 글자, <b>🗑</b>로 전부 지울 수 있어요.</li>
+          <li><b>✍️ 손글씨 문제</b>: 칸 안에 직접 써서 제출해요. 획수까지 맞아야 정답이에요.</li>
           <li><b>읽기(로마자) 입력칸</b>: 헵번식(shi, chi, tsu)이 기본이지만 si, ti, tu도 정답 처리돼요. 한 글자 발음은 한글(카, 시)로 써도 돼요.</li>
         </ul>
       </details>
@@ -734,6 +804,12 @@ const SMALL_NEXT = {};
 // 50음 순서 표는 위치만 보고도 답을 짐작할 수 있어서(ta → た행 첫 칸),
 // 정답 글자 + 헷갈리는 글자 + 아무 글자를 섞은 '글자 고르기'로 바꿨어요. (모양을 알아봐야 고를 수 있게)
 const isKataCh = (c) => /[ァ-ヺ]/.test(c);
+// 손글씨 비교 대상: 같은 종류(히라/가타)의 기본·탁음 글자 한 글자씩
+function hwCandidates(ch) {
+  const k = isKataCh(ch);
+  return KANA.filter((e) => e.group === 'basic' || e.group === 'dakuten' || e.group === 'handakuten')
+    .map((e) => (k ? e.k : e.h)).filter((c) => c && [...c].length === 1 && hasStrokes(c));
+}
 const sameScript = (c, like) => (isKataCh(like) ? hiraToKata(c) : kataToHira(c));
 function strHash(str) { let h = 2166136261; for (const ch of str) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 // 모양이 비슷한 히라가나 (가타카나는 CONFUSABLES 사용)
@@ -769,7 +845,7 @@ function kanaPadHtml(q) {
       <button type="button" class="tool-key" data-k="CLR" aria-label="모두 지우기"><b>🗑</b><small>모두 지우기</small></button>
     </div>
     <div class="pad-keys bank">${keys}</div>
-    <p class="pad-help">순서를 섞어 두었어요. 글자 모양을 보고 골라 주세요. (로마자로 쳐도 돼요)</p>`;
+    <p class="pad-help">순서를 섞어 두었어요. 글자 모양을 보고 골라 주세요.</p>`;
 }
 
 function applyPadKey(value, k) {
@@ -866,8 +942,17 @@ function renderPlay({ autoplay = false } = {}) {
     const save = () => {
       if (!hp.strokes.length) { S.answers[S.i] = null; $('#hwStatus').textContent = '칸 안에 손가락으로 크게 써 주세요'; drawActions(); return; }
       const r = hp.score() || { score: 0 };
+      // 가장 비슷한 글자 찾기 (다른 글자를 써도 점수가 나오던 문제 → 정답 글자가 제일 비슷해야 정답)
+      const cands = hwCandidates(q.input.char);
+      let best = q.input.char, bestSc = r.score;
+      // 다른 글자가 '획수도 같고 6점 이상 확실히 더 비슷할 때'만 그 글자로 판단 (조금 삐뚤게 쓴 정답이 오답 처리되지 않게)
+      cands.forEach((c) => {
+        if (c === q.input.char || strokeCount(c) !== hp.strokes.length) return;
+        const sc = scoreStrokes(hp.strokes, c);
+        if (sc && sc.score >= r.score + 6 && sc.score > bestSc) { bestSc = sc.score; best = c; }
+      });
       const path = hp.strokes.map((st) => st.filter((_, j) => j % 2 === 0 || j === st.length - 1).map((p) => `${Math.round(p[0])},${Math.round(p[1])}`).join(' ')).join(';');
-      S.answers[S.i] = `hw:${r.score}:${hp.strokes.length}:${path}`;
+      S.answers[S.i] = `hw:${r.score}:${hp.strokes.length}:${best}:${path}`;
       $('#hwStatus').textContent = `${hp.strokes.length}획 썼어요`;
       drawActions();
     };
@@ -881,63 +966,39 @@ function renderPlay({ autoplay = false } = {}) {
     $('#hwClear').addEventListener('click', () => hp.clear());
   } else {
     const inp = q.input;
+    const isKana = inp.mode === 'kana';
     area.innerHTML = `
       <div class="answer-box ${inp.long ? 'long' : ''}">
-        ${inp.mode === 'kana' ? `<div class="kana-mode"><button class="kmode" id="kmode" aria-label="히라가나/가타카나 전환">${inp.kata ? 'ア' : 'あ'}</button></div>` : ''}
-        <input id="ans" class="ans-input" type="text" inputmode="${inp.mode === 'kana' ? 'latin' : 'text'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
-          placeholder="${esc(inp.placeholder)}" ${inp.mode === 'kana' ? 'lang="ja"' : ''} value="${esc(S.answers[S.i] ?? '')}">
+        <input id="ans" class="ans-input ${isKana ? 'kana-only' : ''}" type="text" inputmode="${isKana ? 'none' : 'text'}" ${isKana ? 'readonly' : ''} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"
+          placeholder="${isKana ? '아래에서 글자를 골라 입력하세요' : esc(inp.placeholder)}" ${isKana ? 'lang="ja"' : ''} value="${esc(S.answers[S.i] ?? '')}">
       </div>
-      ${inp.mode === 'kana' ? `<div class="pad-toggle-row"><button class="pad-toggle" id="padToggle" type="button">🔤 <span>글자 고르기</span></button><small class="muted">로마자로 치거나, 글자를 골라서 입력해요</small></div><div class="kana-pad" id="kanaPad" hidden></div>` : ''}<div class="small-notice" id="smallNotice" aria-live="polite"></div>`;
+      ${isKana ? '<div class="kana-pad" id="kanaPad"></div>' : ''}<div class="small-notice" id="smallNotice" aria-live="polite"></div>`;
     const el = $('#ans');
-    let kata = !!inp.kata;
-    const conv = () => {
-      if (inp.mode !== 'kana') return;
-      const v = el.value;
-      const out = romajiToKana(v, { kata, finalize: false });
-      if (out !== v) el.value = out;
-    };
-    el.addEventListener('input', (e) => {
-      if (e.isComposing) return;
-      conv(); S.answers[S.i] = el.value; drawActions();
-    });
-    el.addEventListener('compositionend', () => { conv(); S.answers[S.i] = el.value; drawActions(); });
-    el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.isComposing) {
-        e.preventDefault();
-        if (S.instant && S.results[S.i] !== null) { goNext(); return; }
-        if (el.value.trim()) { if (S.instant) submitCurrent(); else goNext(); }
-      }
-    });
-    if (inp.mode === 'kana') {
-      $('#kmode').addEventListener('click', () => {
-        kata = !kata; $('#kmode').textContent = kata ? 'ア' : 'あ';
-        if ($('#kanaPad').hidden) el.focus();
-      });
-      const locked = () => S.instant && S.results[S.i] !== null;
+    const locked = () => S.instant && S.results[S.i] !== null;
+    if (isKana) {
+      // 가나로 답하는 문제는 로마자 자동 변환 없이 글자를 직접 골라야 해요 ('sa'를 치면 さ가 되면 문제가 아니니까)
       const pad = $('#kanaPad');
-      const padBtn = $('#padToggle');
-      const drawPad = () => { pad.innerHTML = kanaPadHtml(q); };
-      const setPad = (open) => {
-        pad.hidden = !open; padBtn.classList.toggle('on', open);
-        store.setting('kanaPad', open);
-        // 패드를 쓰는 동안에는 아이폰 키보드가 올라오지 않게
-        el.setAttribute('inputmode', open ? 'none' : 'latin');
-        if (open) { drawPad(); el.blur(); }
-      };
-      padBtn.addEventListener('click', () => setPad(pad.hidden));
+      if (locked()) pad.hidden = true; else pad.innerHTML = kanaPadHtml(q);
       // pointerdown 으로 입력하면 화면을 스크롤하려고 패드를 짚기만 해도 글자가 들어갔어요 → 탭(click)으로만 입력
       pad.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-k]');
         if (!btn || locked()) return;
         const k = btn.dataset.k;
-        el.value = k === 'CLR' ? '' : applyPadKey(romajiToKana(el.value, { kata, finalize: true }), k);
+        el.value = k === 'CLR' ? '' : applyPadKey(el.value, k);
         S.answers[S.i] = el.value; drawActions();
       });
-      const padPref = store.setting('kanaPad');
-      if (!locked() && (padPref === true || (padPref === undefined && S.config.level === 'beginner'))) setPad(true);
+    } else {
+      el.addEventListener('input', () => { S.answers[S.i] = el.value; drawActions(); });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          if (locked()) { goNext(); return; }
+          if (el.value.trim()) { if (S.instant) submitCurrent(); else goNext(); }
+        }
+      });
+      if (!locked()) setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }, 50);
     }
     if (S.hints[S.i]) $('#hintArea').innerHTML = `<p class="hint">💡 ${esc(q.hint)}</p>`;
-    if (!(S.instant && S.results[S.i] !== null) && !(inp.mode === 'kana' && !$('#kanaPad').hidden)) setTimeout(() => { try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }, 50);
   }
 
   function applyFiftyFifty(qq, opts) {
@@ -955,10 +1016,6 @@ function renderPlay({ autoplay = false } = {}) {
 
   function submitCurrent() {
     const ans = q.cat === 'mc' ? S.answers[S.i] : (S.answers[S.i] ?? '').trim();
-    if (q.cat !== 'mc' && q.input.mode === 'kana') {
-      S.answers[S.i] = romajiToKana(ans, { kata: false, finalize: true });
-      const el = $('#ans'); if (el) el.value = S.answers[S.i];
-    }
     const r = grade(q, S.answers[S.i]);
     S.results[S.i] = r;
     if (r.ok) { S.combo++; S.maxCombo = Math.max(S.maxCombo, S.combo); } else S.combo = 0;
@@ -984,7 +1041,6 @@ function renderPlay({ autoplay = false } = {}) {
     } else {
       const el = $('#ans'); el.readOnly = true; el.classList.add(r.ok ? 'correct' : 'wrong');
       const kp = $('#kanaPad'); if (kp) kp.hidden = true;
-      const pt = $('.pad-toggle-row'); if (pt) pt.hidden = true;
     }
     $('#feedback').innerHTML = `
       <section class="fb ${r.ok ? 'ok' : 'ng'}">
@@ -1050,7 +1106,6 @@ function finishQuiz() {
   const S = session;
   // 시험 모드: 마지막에 일괄 채점
   S.questions.forEach((q, i) => {
-    if (q.cat !== 'mc' && q.input.mode === 'kana' && S.answers[i]) S.answers[i] = romajiToKana(S.answers[i], { finalize: true });
     if (S.results[i] === null) S.results[i] = grade(q, S.answers[i]);
   });
   const score = S.results.filter((r) => r.ok).length;
