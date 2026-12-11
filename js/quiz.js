@@ -102,6 +102,16 @@ const YOON = KANA.filter((e) => e.group === 'yoon');
 const EXTD = KANA.filter((e) => e.group === 'extended');
 const BASIC_H_SET = new Set(BASIC.map((e) => e.h));
 const BASIC_K_SET = new Set(BASIC.map((e) => e.k));
+const isBasicOnly = (w) => [...w].every((c) => BASIC_H_SET.has(c) || BASIC_K_SET.has(c));
+// v1.6: 초수는 아직 기본 글자만 배웠으니 탁음·요음·촉음·장음이 섞인 말은 보기(오답 보기 포함)에도 나오지 않게 해요
+const strictBeginner = (ctx) => ctx.level === 'beginner' && (ctx.gen ?? GEN) >= 3;
+// 기본 글자로 쓰지만 장음(おう)·조사 は(wa) 같은 읽기 규칙이 필요한 인사말도 초수에서는 빼요
+const BEGINNER_PHRASE_SKIP = new Set(['おはよう', 'さようなら', 'こんにち{は}']);
+function phrasePool(ctx) {
+  const list = PHRASES_BEGINNER.filter((x) => !ctx.used.has(x.s));
+  if (!strictBeginner(ctx)) return list;
+  return list.filter((x) => !BEGINNER_PHRASE_SKIP.has(x.s) && isBasicOnly(sentenceInfo(x.s).orth));
+}
 
 const ROWS_H = ['あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'やゆよ', 'らりるれろ', 'わ', 'がぎぐげご', 'ざじずぜぞ', 'だぢづでど', 'ばびぶべぼ', 'ぱぴぷぺぽ'];
 const DAKU_PAIRS = { か: 'が', き: 'ぎ', く: 'ぐ', け: 'げ', こ: 'ご', さ: 'ざ', し: 'じ', す: 'ず', せ: 'ぜ', そ: 'ぞ', た: 'だ', ち: 'ぢ', つ: 'づ', て: 'で', と: 'ど', は: 'ば', ひ: 'び', ふ: 'ぶ', へ: 'べ', ほ: 'ぼ' };
@@ -217,14 +227,14 @@ function mutateWord(rng, w) {
   return tries;
 }
 
-function wordDistractors(rng, w, n, mapper = (x) => x) {
+function wordDistractors(rng, w, n, mapper = (x) => x, allow = () => true) {
   const out = [];
   const seen = new Set([mapper(w)]);
   let guard = 0;
   while (out.length < n && guard++ < 10) {
     for (const v of mutateWord(rng, w)) {
       const k = mapper(v);
-      if (!seen.has(k)) { seen.add(k); out.push(v); }
+      if (!seen.has(k) && allow(v)) { seen.add(k); out.push(v); }
       if (out.length >= n) break;
     }
   }
@@ -438,7 +448,7 @@ T.word2reading = (ctx) => {
   const x = pickWord(ctx, (v) => splitMorae(v.w).length >= 2);
   if (!x) return null;
   const r = kanaToRomaji(x.w);
-  const ws = wordDistractors(rng, x.w, 3, (v) => kanaToRomaji(v));
+  const ws = wordDistractors(rng, x.w, 3, (v) => kanaToRomaji(v), strictBeginner(ctx) ? isBasicOnly : undefined);
   if (ws.length < 3) return null;
   const { options, answerIndex } = mcOptions(rng, { label: r }, ws.map((v) => ({ label: kanaToRomaji(v), src: v })));
   return {
@@ -458,7 +468,7 @@ T.listen2word = (ctx) => {
   const { rng } = ctx;
   const x = pickWord(ctx, (v) => splitMorae(v.w).length >= 2);
   if (!x) return null;
-  const ws = wordDistractors(rng, x.w, 3);
+  const ws = wordDistractors(rng, x.w, 3, undefined, strictBeginner(ctx) ? isBasicOnly : undefined);
   if (ws.length < 3) return null;
   const { options, answerIndex } = mcOptions(rng, { label: x.w, ja: true }, ws.map((v) => ({ label: v, ja: true })));
   return {
@@ -687,7 +697,7 @@ T.sa_convert = (ctx) => {
 // ---- 서술형 ----
 T.es_phraseRead = (ctx) => {
   const { rng, used, level } = ctx;
-  const p = rng.pick(PHRASES_BEGINNER.filter((x) => !used.has(x.s)));
+  const p = rng.pick(phrasePool(ctx));
   if (!p) return null;
   used.add(p.s);
   const info = sentenceInfo(p.s);
@@ -703,7 +713,7 @@ T.es_phraseRead = (ctx) => {
 
 T.es_phraseWrite = (ctx) => {
   const { rng, used } = ctx;
-  const p = rng.pick(PHRASES_BEGINNER.filter((x) => !used.has(x.s)));
+  const p = rng.pick(phrasePool(ctx));
   if (!p) return null;
   used.add(p.s);
   const info = sentenceInfo(p.s);
@@ -740,7 +750,7 @@ T.es_rowWrite = (ctx) => {
 
 T.es_kataDictation = (ctx) => {
   const { rng, used } = ctx;
-  const list = wordPool('intermediate').kata.filter((v) => !used.has(v.w) && splitMorae(v.w).length >= 3 && splitMorae(v.w).length <= 5);
+  const list = wordPool(strictBeginner(ctx) ? 'beginner' : 'intermediate').kata.filter((v) => !used.has(v.w) && splitMorae(v.w).length >= 3 && splitMorae(v.w).length <= 5);
   const x = rng.pick(list);
   if (!x) return null;
   used.add(x.w);
@@ -880,7 +890,7 @@ T.es_handwrite = (ctx) => {
 
 // ---------- 레벨별 출제 계획 ----------
 // 문제 구성이 바뀌면 GEN 을 올려요. 예전 결과·공유 링크는 저장된 gen 으로 똑같이 다시 만들어요.
-export const GEN = 2;
+export const GEN = 3; // 3: 초수는 기본 46자로만 된 단어·인사말만 (v1.6)
 function plan(level, script, gen = GEN) {
   const both = script === 'both';
   const hw = gen >= 2; // v1.4부터 손글씨 문제
@@ -915,7 +925,7 @@ export function generateQuiz(config) {
   const { level, script, count, seed } = config;
   const rng = makeRng(seed);
   const used = new Set();
-  const ctx = { rng, level, script, used };
+  const ctx = { rng, level, script, used, gen: config.gen ?? GEN };
   const p = plan(level, script, config.gen ?? GEN);
   const counts = splitCounts(count);
   const out = [];

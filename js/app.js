@@ -94,7 +94,7 @@ function weakChars(limit = 12) {
 //  글자 종류 설명 모달 ( ? 버튼 )
 // =========================================================
 const KIND_TABS = [
-  ['basic', '청음'], ['dakuten', '탁음·반탁음'], ['yoon', '요음'], ['small', '작은 글자'], ['extended', '확장 가타카나'],
+  ['basic', '청음'], ['dakuten', '탁음·반탁음'], ['yoon', '요음'], ['small', '작은 글자'], ['long', '장음·촉음'], ['extended', '확장 가타카나'],
 ];
 const KIND_INFO = {
   basic: `
@@ -131,6 +131,25 @@ const KIND_INFO = {
       <tr><td>작은 모음</td><td lang="ja">ァ ィ ゥ ェ ォ</td><td>외래어 소리 만들기 (ティ = ti, ファ = fa)</td></tr>
     </table>
     <p class="ex-line">💡 퀴즈에서 직접 쓸 때: <b>글자 고르기</b>에 작은 글자도 섞여 있어요. 로마자로는 <code>xya</code>→ゃ, <code>xtu</code>→っ</p>`,
+  long: `
+    <h3>장음 · 촉음 — 새 글자가 아니라 ‘박자’ 규칙</h3>
+    <p>일본어는 글자 하나가 한 박자예요. <b>길게 끄는 소리(장음)</b>와 <b>한 박자 쉬는 소리(촉음)</b>도 한 박자로 세요. 박자가 하나 늘거나 줄면 <b>뜻이 바뀌어요</b>.</p>
+    <h3>장음 (長音) — 길게 끌기</h3>
+    <ul>
+      <li><b>히라가나</b>: 모음 글자를 하나 더 써요.
+        <table class="kind-table">
+          <tr><td>あ단 + あ</td><td lang="ja">おか<b>あ</b>さん</td><td>okaasan (엄마)</td></tr>
+          <tr><td>い단 + い</td><td lang="ja">おに<b>い</b>さん</td><td>oniisan (형·오빠)</td></tr>
+          <tr><td>う단 + う</td><td lang="ja">く<b>う</b>き</td><td>kuuki (공기)</td></tr>
+          <tr><td>え단 + <b>い</b> (가끔 え)</td><td lang="ja">せんせ<b>い</b></td><td>sensei (선생님) — ‘센세-’로 읽어요</td></tr>
+          <tr><td>お단 + <b>う</b> (가끔 お)</td><td lang="ja">ありがと<b>う</b></td><td>arigatou — ‘아리가토-’로 읽어요</td></tr>
+        </table></li>
+      <li><b>가타카나</b>: 막대 <b lang="ja">ー</b>를 써요. <span lang="ja">コ<b>ー</b>ヒ<b>ー</b></span> (커피), <span lang="ja">ケ<b>ー</b>キ</span> (케이크)</li>
+    </ul>
+    <h3>촉음 (促音) — 한 박자 쉬기</h3>
+    <p><b>작은 <span lang="ja">っ</span> (가타카나 <span lang="ja">ッ</span>)</b>를 다음 글자 앞에 써요. 소리는 안 내고 한 박자 멈췄다가 다음 자음을 세게 내요. 한국어 받침 ‘ㅅ’처럼 들려요.</p>
+    <div class="kind-ex" lang="ja"><span>き<b>っ</b>て <i>kitte</i></span><span>が<b>っ</b>こう <i>gakkou</i></span><span>ロケ<b>ッ</b>ト <i>roketto</i></span></div>
+    <p class="ex-line">💡 로마자로는 다음 자음을 두 번 써요 (kitte). 큰 <span lang="ja">つ</span>로 쓰면 ‘츠’ 소리가 나는 다른 말이 돼요!</p>`,
   extended: `
     <h3>확장 가타카나 — 외래어 전용 조합</h3>
     <p>일본어에 원래 없는 외국어 소리를 적으려고, 가타카나에 <b>작은 ァ ィ ゥ ェ ォ</b>를 붙여 만든 조합이에요.</p>
@@ -331,6 +350,25 @@ const BASIC_LAYOUT = [
   [25, 26, 27, 28, 29], [30, 31, 32, 33, 34], [35, null, 36, null, 37], [38, 39, 40, 41, 42], [43, null, null, null, 44], [45, null, null, null, null],
 ];
 
+// 장음·촉음 비교 (박자 하나 차이)
+const BEAT_PAIRS_H = [
+  ['おばさん', '아줌마', 'おばあさん', '할머니', '장음'],
+  ['ゆき', '눈', 'ゆうき', '용기', '장음'],
+  ['とり', '새', 'とおり', '길, 거리', '장음'],
+  ['きて', '와(오다)', 'きって', '우표', '촉음'],
+  ['おと', '소리', 'おっと', '남편', '촉음'],
+];
+const BEAT_PAIRS_K = [
+  ['ビル', '빌딩', 'ビール', '맥주', '장음'],
+  ['バグ', '버그', 'バッグ', '가방', '촉음'],
+];
+// 비교 단어에서 늘어난 글자를 강조
+function markBeat(long, short) {
+  const L = [...long], S = [...short];
+  let i = 0; while (i < S.length && L[i] === S[i]) i++;
+  const extra = L.length - S.length;
+  return L.map((c, k) => (k >= i && k < i + extra ? `<em>${c}</em>` : c)).join('');
+}
 function renderChart(script = 'hira') {
   const s = store.get('settings');
   const showMode = s.chartShow || 'both';
@@ -380,6 +418,19 @@ function renderChart(script = 'hira') {
   <section class="chart-sec">
     <div class="sec-head"><h2>요음 ${infoBtn('yoon')}</h2><span class="muted small">작은 ゃゅょ를 붙여 한 박자</span></div>
     <div class="kgrid g3">${yoon.map((e) => cell(e, true)).join('')}</div>
+  </section>
+  <section class="chart-sec">
+    <div class="sec-head"><h2>장음 · 촉음 ${infoBtn('long')}</h2><span class="muted small">새 글자 없이 박자만 바뀌어요</span></div>
+    <div class="beat-rules">
+      <div class="beat-rule"><b>장음</b><span>${script === 'kata' ? '막대 <b lang="ja">ー</b> 를 붙여 길게' : '모음 글자(<b lang="ja">あいうえお</b>)를 하나 더 써서 길게'}</span></div>
+      <div class="beat-rule"><b>촉음</b><span>작은 <b lang="ja">${script === 'kata' ? 'ッ' : 'っ'}</b> 로 한 박자 쉬기</span></div>
+    </div>
+    <p class="muted small beat-lead">🔊 두 단어를 눌러 들어 보세요. 박자 하나로 뜻이 달라져요.</p>
+    <div class="beat-pairs">${(script === 'kata' ? BEAT_PAIRS_K : BEAT_PAIRS_H).map(([a, am, b2, bm, kind]) => `
+      <div class="beat-pair"><span class="bp-kind ${kind === '촉음' ? 'sok' : ''}">${kind}</span>
+        <button type="button" class="bp-w" data-speak="${a}"><b lang="ja">${a}</b><small>${am}</small></button>
+        <span class="bp-vs">vs</span>
+        <button type="button" class="bp-w" data-speak="${b2}"><b lang="ja">${markBeat(b2, a)}</b><small>${bm}</small></button></div>`).join('')}</div>
   </section>
   ${script === 'kata' ? `<section class="chart-sec">
     <div class="sec-head"><h2>확장 가타카나 ${infoBtn('extended')}</h2><span class="muted small">외래어 표기용 · 고수</span></div>
@@ -521,7 +572,14 @@ const WRITE_ROWS = [
   ['が', 'がぎぐげご'], ['ざ', 'ざじずぜぞ'], ['だ', 'だぢづでど'], ['ば', 'ばびぶべぼ'], ['ぱ', 'ぱぴぷぺぽ'],
   // 요음: 큰 글자 + 작은 ゃゅょ 를 차례로 써요
   ...['き', 'し', 'ち', 'に', 'ひ', 'み', 'り', 'ぎ', 'じ', 'び', 'ぴ'].map((c) => [`${c}ゃ`, `${c}ゃ ${c}ゅ ${c}ょ`, 'yoon']),
+  ['っ', 'っ ー', 'beat'], // 촉음(작은 っ) · 장음 막대(ー)
 ];
+// 글자표 정보가 없는 쓰기 글자
+const WRITE_EXTRA = {
+  っ: { r: '(한 박자 쉼)', ko: '촉음', tip: '작은 つ예요. 칸의 왼쪽 아래에 작게 써요. 다음 글자 앞에서 한 박자 쉬어요 → きって(킷테, 우표)', say: 'きって' },
+  ッ: { r: '(한 박자 쉼)', ko: '촉음', tip: '작은 ツ예요. 칸의 왼쪽 아래에 작게 써요. → ネット(넷토, 인터넷)', say: 'ネット' },
+  ー: { r: '(길게)', ko: '장음', tip: '앞 글자의 모음을 한 박자 길게 끌어요. 가로쓰기에서는 가로로 한 획 → コーヒー(코-히-)', say: 'コーヒー' },
+};
 const rowChars = (str) => (str.includes(' ') ? str.split(' ') : [...str]);
 const canWrite = (c) => !!c && [...c].every((x) => hasStrokes(x));
 function renderWrite(ch) {
@@ -565,7 +623,7 @@ function renderWrite(ch) {
   };
   const drawChips = () => {
     const ri = Math.max(0, rowOf(cur));
-    $('#rowChips').innerHTML = WRITE_ROWS.map((r, i) => `<button class="${i === ri ? 'on' : ''} ${r[2] ? 'yoon' : ''}" data-i="${i}" lang="ja">${conv(r[0])}<small>${r[2] ? '요음' : '행'}</small></button>`).join('');
+    $('#rowChips').innerHTML = WRITE_ROWS.map((r, i) => `<button class="${i === ri ? 'on' : ''} ${r[2] ? 'yoon' : ''}" data-i="${i}" lang="ja">${r[2] === 'beat' ? `${conv('っ')}·ー` : conv(r[0])}<small>${r[2] === 'beat' ? '촉음·장음' : r[2] ? '요음' : '행'}</small></button>`).join('');
     $('#charChips').innerHTML = rowChars(conv(WRITE_ROWS[ri][1])).filter(canWrite).map((c) => `<button class="${c === cur ? 'on' : ''}" data-c="${c}" lang="ja">${c}${store.get('learned')[c] ? '<i>✓</i>' : ''}</button>`).join('');
     const onChip = $('#rowChips .on'); if (onChip) onChip.scrollIntoView({ inline: 'center', block: 'nearest' });
   };
@@ -583,7 +641,7 @@ function renderWrite(ch) {
     const c = parts()[step];
     if (pad) pad.destroy();
     pad = new WritePad($('#padHost'), c, { guide: store.setting('writeGuide') !== false, onChange: (n) => { $('#wStatus').textContent = `${n} / ${strokeCount(c)}획 썼어요`; $('#wStatus').className = 'write-status'; } });
-    $('#padHost').classList.toggle('small-step', isCombo() && step === 1);
+    $('#padHost').classList.toggle('small-step', (isCombo() && step === 1) || /[っッ]/.test(c));
     $('#wStatus').textContent = isCombo()
       ? (step === 0 ? `먼저 큰 「${c}」를 써요.` : `이번엔 작은 「${c}」예요. 칸 왼쪽 아래에 작게 써요.`)
       : '회색 글자를 따라 써 보세요. 숫자는 획 순서예요.';
@@ -594,12 +652,13 @@ function renderWrite(ch) {
   };
   const select = (c) => {
     cur = c; step = 0; store.setting('lastWrite', c);
-    const e = KANA_BY_CHAR.get(c);
+    const ex = WRITE_EXTRA[c];
+    const e = KANA_BY_CHAR.get(c) || ex;
     $('#wiC').innerHTML = isCombo() ? parts().map((x, i) => `<span class="part ${i ? 'sm' : ''}">${x}</span>`).join('') : c;
     $('#wiR').textContent = e ? `${e.r} [${e.ko}]` : '';
     $('#wiN').textContent = parts().map((x) => strokeCount(x)).join('+') + '획';
-    $('#wiSpeak').dataset.speak = c;
-    const tip = isCombo() && e ? (isK(c) ? e.tipK : e.tipH) : '';
+    $('#wiSpeak').dataset.speak = ex ? ex.say : c;
+    const tip = ex ? ex.tip : isCombo() && e ? (isK(c) ? e.tipK : e.tipH) : '';
     $('#wNotes').innerHTML = `${tip ? `<p class="yoon-tip">💡 ${esc(tip)}</p>` : ''}${noteBtns(c)}`;
     $$('#charChips button').forEach((b) => b.classList.toggle('on', b.dataset.c === c));
     loadPad();
