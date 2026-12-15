@@ -858,8 +858,10 @@ T.es_handwrite = (ctx) => {
   const e = rng.pick(cands);
   if (!e) return null;
   used.add(`hw:${e.r}`);
+  // v1.6.1 에 マ 획순이 추가됨 — 예전(gen<4) 퀴즈는 그때처럼 ま로 대신 내서 결과를 그대로 재현
+  const drawable = (c) => hasStrokes(c) && !((ctx.gen || 1) < 4 && c === 'マ');
   let disp = pickScript(rng, script, e);
-  if (!disp || [...disp].length !== 1 || !hasStrokes(disp)) disp = [e.h, e.k].find((c) => c && [...c].length === 1 && hasStrokes(c));
+  if (!disp || [...disp].length !== 1 || !drawable(disp)) disp = [e.h, e.k].find((c) => c && [...c].length === 1 && drawable(c));
   if (!disp) return null;
   const kata = disp === e.k;
   const n = strokeCount(disp);
@@ -890,7 +892,7 @@ T.es_handwrite = (ctx) => {
 
 // ---------- 레벨별 출제 계획 ----------
 // 문제 구성이 바뀌면 GEN 을 올려요. 예전 결과·공유 링크는 저장된 gen 으로 똑같이 다시 만들어요.
-export const GEN = 3; // 3: 초수는 기본 46자로만 된 단어·인사말만 (v1.6)
+export const GEN = 4; // 3: 초수는 기본 46자로만 된 단어·인사말만 (v1.6) · 4: 손글씨 문제에 マ 포함 (v1.6.1)
 function plan(level, script, gen = GEN) {
   const both = script === 'both';
   const hw = gen >= 2; // v1.4부터 손글씨 문제
